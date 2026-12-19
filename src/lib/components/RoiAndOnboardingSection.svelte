@@ -3,6 +3,8 @@
 	import { systemState } from '#lib/stores/system.svelte.ts';
 
 	// Interactive ROI Calculator State
+	let currency = $state<'USD' | 'UZS'>('USD');
+	const UZS_RATE = 12850;
 	let machineCount = $state(36);
 	let shiftsPerDay = $state(2);
 	let machineHourUsd = $state(42);
@@ -15,6 +17,8 @@
 	);
 	const monthlyBenefitUsd = $derived(Math.round(unlockedHoursMonth * machineHourUsd));
 	const annualBenefitUsd = $derived(monthlyBenefitUsd * 12);
+	const annualBenefitUzsMln = $derived(Math.round((annualBenefitUsd * UZS_RATE) / 1_000_000));
+	const monthlyBenefitUzsMln = $derived(Math.round((monthlyBenefitUsd * UZS_RATE) / 1_000_000));
 	const estimatedPaybackMonths = $derived(
 		Math.max(2.5, Math.min(7.5, Math.round((48000 / Math.max(4000, monthlyBenefitUsd)) * 10) / 10))
 	);
@@ -133,17 +137,43 @@
 			<!-- Right Calculated Financial Result -->
 			<div class="flex flex-col justify-between border border-[var(--border-strong)] bg-[#0b0f16] p-6 text-[#f1f5f9] lg:col-span-5">
 				<div>
-					<div class="font-mono-tech text-xs font-bold tracking-[0.12em] text-emerald-400 uppercase">
-						ПРОГНОЗИРУЕМЫЙ РЕЗУЛЬТАТ С PROMSYS
+					<div class="flex items-center justify-between gap-2">
+						<div class="font-mono-tech text-xs font-bold tracking-[0.12em] text-emerald-400 uppercase">
+							ПРОГНОЗИРУЕМЫЙ РЕЗУЛЬТАТ С PROMSYS
+						</div>
+						<div class="flex border border-white/20 font-mono-tech text-[10px]">
+							<button
+								type="button"
+								onclick={() => (currency = 'USD')}
+								class={`px-2 py-0.5 font-bold ${currency === 'USD' ? 'bg-[var(--accent)] text-white' : 'text-white/65'}`}
+							>
+								USD $
+							</button>
+							<button
+								type="button"
+								onclick={() => (currency = 'UZS')}
+								class={`px-2 py-0.5 font-bold ${currency === 'UZS' ? 'bg-[var(--accent)] text-white' : 'text-white/65'}`}
+							>
+								UZS сум
+							</button>
+						</div>
 					</div>
 
 					<div class="mt-4 border-b border-white/12 pb-5">
 						<div class="font-mono-tech text-xs text-white/55 uppercase">Дополнительный экономический эффект в год</div>
 						<div class="font-industrial mt-1 text-4xl font-extrabold text-emerald-400 sm:text-5xl">
-							+${annualBenefitUsd.toLocaleString()}
+							{#if currency === 'USD'}
+								+${annualBenefitUsd.toLocaleString()}
+							{:else}
+								+{annualBenefitUzsMln.toLocaleString()} млн сум
+							{/if}
 						</div>
 						<div class="font-mono-tech mt-1 text-xs text-white/65">
-							или ~${monthlyBenefitUsd.toLocaleString()} доп. выработки ежемесячно
+							{#if currency === 'USD'}
+								или ~${monthlyBenefitUsd.toLocaleString()} доп. выработки ежемесячно
+							{:else}
+								или ~{monthlyBenefitUzsMln.toLocaleString()} млн сум доп. выработки ежемесячно
+							{/if}
 						</div>
 					</div>
 

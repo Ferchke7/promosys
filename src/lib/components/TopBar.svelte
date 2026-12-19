@@ -9,12 +9,12 @@
 	const isDemoPage = $derived(page.url.pathname.startsWith('/demo'));
 
 	const navItems = [
-		{ label: 'Как это работает', href: '/#flow' },
+		{ label: 'Схема работы', href: '/#flow' },
 		{ label: '3D-Цех', href: '/#digital-twin' },
 		{ label: 'Рабочее демо', href: '/#demo' },
-		{ label: 'Модули', href: '/#modules' },
-		{ label: 'Окупаемость ROI', href: '/#roi' },
-		{ label: 'FAQ', href: '/#faq' }
+		{ label: 'Отрасли', href: '/#industries' },
+		{ label: 'Подключение ПЛК', href: '/#isa95' },
+		{ label: 'Окупаемость ROI', href: '/#roi' }
 	] as const;
 
 	const driverCatalog = [

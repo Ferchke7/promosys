@@ -12,7 +12,7 @@
 	},
 	"scripts": {
 		"build:go": "mkdir -p bin && cd backend && CGO_ENABLED=0 go build -ldflags='-s -w' -o ../bin/promsysd ./cmd/promsysd",
-		"test:go": "cd backend && go test ./...",
+		"test:go": "cd backend && go test -race ./...",
 		"dev": "pnpm run build:go && vite dev",
 		"build": "vite build",
 		"start": "node build/index.js",

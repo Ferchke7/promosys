@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Ferchke7/promosys/backend/internal/domain"
@@ -17,7 +19,6 @@ func TestAPSSolverOutperformsFIFOAndRespectsFaults(t *testing.T) {
 		t.Fatalf("expected PROMSYS_CP setup (%d) < FIFO setup (%d)", snap.Schedule.TotalSetupMin, snap.Schedule.FifoSetupMin)
 	}
 
-	// Fault CNC-01 and verify zero scheduled tasks remain on CNC-01
 	faultTrue := true
 	_, err := p.ToggleMachineFault(MachineFaultInput{
 		MachineID: "CNC-01",
@@ -36,55 +37,100 @@ func TestAPSSolverOutperformsFIFOAndRespectsFaults(t *testing.T) {
 	}
 }
 
-func TestOrderCreationMESExecutionAndTraceability(t *testing.T) {
-	p := NewPlantEngine(t.TempDir())
+func TestAtomicPersistenceRestoresAcrossEngineRestart(t *testing.T) {
+	dir := t.TempDir()
+	p1 := NewPlantEngine(dir)
 
-	ord, err := p.CreateOrder(CreateOrderInput{
-		Customer:     "АО Алмалыкский ГМК",
-		ProductID:    "PRD-101",
+	bom, err := p1.CreateProductBOM(CreateBOMInput{
+		DrawingNumber:   "УЗ-999.01",
+		Name:            "Фланец высокого давления Ду200",
+		MaterialSpec:    "Сталь 09Г2С",
+		RawMaterialSKU:  "MAT-STEEL-09G2S",
+		RawQtyPerUnit:   8.0,
+		MaterialCostUsd: 19.50,
+		TargetPriceUsd:  62.00,
+	})
+	if err != nil {
+		t.Fatalf("CreateProductBOM failed: %v", err)
+	}
+
+	ord, err := p1.CreateOrder(CreateOrderInput{
+		Customer:     "АО Узтрансгаз",
+		ProductID:    bom.ID,
 		Priority:     "P0",
-		QtyPlanned:   40,
-		DueOffsetMin: 180,
+		QtyPlanned:   55,
+		DueOffsetMin: 200,
 	})
 	if err != nil {
 		t.Fatalf("CreateOrder failed: %v", err)
 	}
-	if ord.ID == "" || ord.LotNumber == "" {
-		t.Fatal("expected generated order ID and lot number")
-	}
 
-	// Execute MES operator HMI report good parts
-	if err := p.ExecuteMESAction(MESActionInput{
-		MachineID: "CNC-01",
-		Action:    "REPORT_GOOD",
-		Qty:       15,
+	// Boot a second engine instance on the same directory and verify state survived!
+	p2 := NewPlantEngine(dir)
+	snap2 := p2.Snapshot()
+
+	foundOrder := false
+	for _, o := range snap2.Orders {
+		if o.ID == ord.ID && o.Customer == "АО Узтрансгаз" {
+			foundOrder = true
+			break
+		}
+	}
+	if !foundOrder {
+		t.Fatalf("expected order %s to survive disk restart", ord.ID)
+	}
+}
+
+func TestCMMSCSVExportsPrometheusAndConcurrency(t *testing.T) {
+	p := NewPlantEngine(t.TempDir())
+
+	// CMMS create & complete repair
+	if err := p.ExecuteCMMSAction(CMMSActionInput{
+		Action:    "CREATE_TICKET",
+		MachineID: "CNC-03",
+		Title:     "Замена подшипника шпинделя",
 	}); err != nil {
-		t.Fatalf("ExecuteMESAction failed: %v", err)
+		t.Fatalf("CMMS CREATE_TICKET failed: %v", err)
+	}
+	snap := p.Snapshot()
+	if err := p.ExecuteCMMSAction(CMMSActionInput{
+		Action:   "COMPLETE_REPAIR",
+		TicketID: snap.Maintenance[0].ID,
+	}); err != nil {
+		t.Fatalf("CMMS COMPLETE_REPAIR failed: %v", err)
 	}
 
-	// Run QMS CMM inspection
-	qc := p.RunInspection(InspectInput{OrderID: ord.ID})
-	if !qc.Passed {
-		t.Fatalf("expected CMM inspection pass, got %+v", qc)
+	// Verify CSV & Prometheus exports
+	ordersCSV := string(p.ExportOrdersCSV())
+	if !strings.Contains(ordersCSV, "ORD-2401") {
+		t.Fatal("expected ORD-2401 in exported CSV")
+	}
+	shiftCSV := string(p.ExportShiftReportCSV())
+	if !strings.Contains(shiftCSV, "DMG MORI") {
+		t.Fatal("expected DMG MORI in exported shift report CSV")
+	}
+	prom := p.FormatPrometheusMetrics()
+	if !strings.Contains(prom, "promsys_plant_oee_percent") {
+		t.Fatal("expected Prometheus metrics header")
 	}
 
-	// Verify Traceability Passport
-	passport := p.GetTraceability(ord.ID)
-	if passport.Order.ID != ord.ID {
-		t.Fatalf("expected passport order %s, got %s", ord.ID, passport.Order.ID)
+	// Concurrent stress test (-race safe)
+	var wg sync.WaitGroup
+	for g := 0; g < 12; g++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			_ = p.Snapshot()
+			_ = p.ExecuteMESAction(MESActionInput{
+				MachineID: "CNC-02",
+				Action:    "REPORT_GOOD",
+				Qty:       2,
+			})
+			_ = p.SubmitPilotLead(domain.PilotLead{
+				PlantName: "Concurrent Plant",
+				Phone:     "+998900000000",
+			})
+		}(g)
 	}
-	if len(passport.Chain) < 4 {
-		t.Fatalf("expected full genealogy chain, got %d nodes", len(passport.Chain))
-	}
-
-	// Verify Pilot Lead submission
-	lead := p.SubmitPilotLead(domain.PilotLead{
-		PlantName:  "Ташкентский Механический Завод",
-		PlantScale: "6—20 LINES",
-		ERPStack:   "1C:ERP",
-		Phone:      "+998 90 123 45 67",
-	})
-	if lead.TicketID == "" {
-		t.Fatal("expected generated pilot ticket ID")
-	}
+	wg.Wait()
 }

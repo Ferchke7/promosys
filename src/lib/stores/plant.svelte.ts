@@ -38,6 +38,7 @@ export interface Machine {
 	temperatureC: number;
 	coolantBar: number;
 	powerKw: number;
+	energyKwhShift: number;
 	toolWearPct: number;
 	cycleTimeSec: number;
 	partsShift: number;
@@ -46,6 +47,10 @@ export interface Machine {
 	performance: number;
 	quality: number;
 	oee: number;
+	mtbfHours: number;
+	mttrMin: number;
+	rulHours: number;
+	healthScore: number;
 	history: TelemetryPoint[];
 }
 
@@ -68,6 +73,8 @@ export interface ProductBOM {
 	rawQtyPerUnit: number;
 	rawUnit: string;
 	unitWeightKg: number;
+	materialCostUsd: number;
+	targetPriceUsd: number;
 	operations: RoutingStep[];
 }
 
@@ -89,6 +96,9 @@ export interface WorkOrder {
 	dueOffsetMin: number;
 	estimatedFinishMin: number;
 	onTime: boolean;
+	plannedCostUsd: number;
+	actualCostUsd: number;
+	marginPct: number;
 }
 
 export interface GanttTask {
@@ -176,6 +186,32 @@ export interface ShipmentManifest {
 	dispatchedAt: string;
 }
 
+export interface MaintenanceTicket {
+	id: string;
+	machineId: string;
+	machineName: string;
+	type: 'PREVENTIVE' | 'PREDICTIVE' | 'EMERGENCY';
+	priority: string;
+	title: string;
+	sparePart: string;
+	technician: string;
+	estMin: number;
+	status: 'OPEN' | 'IN_PROGRESS' | 'COMPLETED';
+	createdAt: string;
+	completedAt?: string;
+}
+
+export interface EnergySummary {
+	totalEnergyKwhShift: number;
+	currentLoadKw: number;
+	peakLimitKw: number;
+	specificKwhPerPart: number;
+	tariffUzsPerKwh: number;
+	shiftEnergyCostUzs: number;
+	shiftRevenueUsd: number;
+	shiftMarginPct: number;
+}
+
 export interface AndonAlert {
 	id: string;
 	machineId: string;
@@ -221,7 +257,7 @@ export interface ERPSyncRecord {
 export interface EventLog {
 	id: number;
 	timestamp: string;
-	subsystem: 'APS' | 'MES' | 'WMS' | 'SCADA' | 'QMS' | 'ERP';
+	subsystem: 'APS' | 'MES' | 'WMS' | 'SCADA' | 'QMS' | 'CMMS' | 'ERP';
 	severity: 'info' | 'success' | 'warning' | 'critical';
 	actor: string;
 	message: string;
@@ -243,6 +279,7 @@ export interface PlantKPIs {
 	totalPowerKw: number;
 	wmsUtilizationPct: number;
 	openAndonAlerts: number;
+	openCmmsTickets: number;
 	onTimeDeliveryPct: number;
 }
 
@@ -257,6 +294,7 @@ export interface EngineRuntimeStats {
 	activeSseClients: number;
 	totalApiCalls: number;
 	lastSolveTimeUs: number;
+	persistedOnDisk: boolean;
 }
 
 export interface TraceNode {
@@ -283,6 +321,7 @@ export interface TraceabilityPassport {
 export interface PlantSnapshot {
 	serverTime: string;
 	kpis: PlantKPIs;
+	energy: EnergySummary;
 	runtime: EngineRuntimeStats;
 	products: ProductBOM[];
 	machines: Machine[];
@@ -291,6 +330,7 @@ export interface PlantSnapshot {
 	warehouse: WarehouseCell[];
 	agvs: AGVUnit[];
 	shipments: ShipmentManifest[];
+	maintenance: MaintenanceTicket[];
 	andonAlerts: AndonAlert[];
 	qualityChecks: QualityCheck[];
 	erpSyncLog: ERPSyncRecord[];
@@ -315,19 +355,31 @@ const DEFAULT_SNAPSHOT: PlantSnapshot = {
 		totalPowerKw: 266.7,
 		wmsUtilizationPct: 68.4,
 		openAndonAlerts: 1,
+		openCmmsTickets: 2,
 		onTimeDeliveryPct: 100
 	},
+	energy: {
+		totalEnergyKwhShift: 1518.7,
+		currentLoadKw: 266.7,
+		peakLimitKw: 420.0,
+		specificKwhPerPart: 0.53,
+		tariffUzsPerKwh: 900,
+		shiftEnergyCostUzs: 1366830,
+		shiftRevenueUsd: 16420,
+		shiftMarginPct: 42.3
+	},
 	runtime: {
-		engineName: 'PROMSYS Industrial Core (Go Native)',
+		engineName: 'PROMSYS Enterprise Core v2.4 (Go Native)',
 		goVersion: 'go1.23+',
 		arch: 'linux/amd64',
 		goroutines: 8,
-		heapAllocMb: 2.4,
+		heapAllocMb: 2.6,
 		uptimeSec: 1,
 		simulationTicks: 1,
 		activeSseClients: 1,
 		totalApiCalls: 1,
-		lastSolveTimeUs: 118
+		lastSolveTimeUs: 118,
+		persistedOnDisk: true
 	},
 	products: [],
 	machines: [],
@@ -353,6 +405,7 @@ const DEFAULT_SNAPSHOT: PlantSnapshot = {
 	warehouse: [],
 	agvs: [],
 	shipments: [],
+	maintenance: [],
 	andonAlerts: [],
 	qualityChecks: [],
 	erpSyncLog: [],
@@ -488,16 +541,60 @@ class PlantStore {
 		priority: string;
 		qtyPlanned: number;
 		dueOffsetMin: number;
-	}): Promise<void> {
+	}): Promise<WorkOrder | null> {
 		const res = await this.postAction<{ order: WorkOrder }>(
 			'create-order',
 			'/api/v1/orders',
 			input,
-			`Заказ принят в Go APS: пересчёт за ${this.snapshot.schedule.solveTimeUs} мкс`
+			`Заказ принят в Go APS и сохранён на диск (${this.snapshot.schedule.solveTimeUs} мкс)`
 		);
 		if (res?.order) {
 			void this.loadPassport(res.order.id);
+			return res.order;
 		}
+		return null;
+	}
+
+	async createProductBom(input: {
+		drawingNumber: string;
+		name: string;
+		materialSpec: string;
+		rawMaterialSku: string;
+		rawQtyPerUnit: number;
+		materialCostUsd: number;
+		targetPriceUsd: number;
+		operations?: RoutingStep[];
+	}): Promise<ProductBOM | null> {
+		const res = await this.postAction<{ product: ProductBOM }>(
+			'create-bom',
+			'/api/v1/bom',
+			input as unknown as Record<string, unknown>,
+			`Утверждена новая техкарта BOM: ${input.name}`
+		);
+		return res?.product ?? null;
+	}
+
+	async cmmsAction(input: {
+		action: 'CREATE_TICKET' | 'START_REPAIR' | 'COMPLETE_REPAIR';
+		ticketId?: string;
+		machineId?: string;
+		type?: string;
+		priority?: string;
+		title?: string;
+		sparePart?: string;
+	}): Promise<void> {
+		const msgs: Record<string, string> = {
+			CREATE_TICKET: `Наряд ТОиР создан для станка ${input.machineId ?? 'CNC-03'}`,
+			START_REPAIR: 'Станок переведён в окно регламентного ТО · очередь перераспределена',
+			COMPLETE_REPAIR: 'Ремонт ТОиР завершён · ресурс узла восстановлен до 98.5%'
+		};
+		await this.postAction(
+			`cmms-${input.action}`,
+			'/api/v1/cmms/action',
+			input as unknown as Record<string, unknown>,
+			msgs[input.action],
+			input.action === 'START_REPAIR' ? 'warning' : 'success'
+		);
 	}
 
 	async solveSchedule(algorithm: 'PROMSYS_CP' | 'FIFO_MANUAL'): Promise<void> {
@@ -520,7 +617,7 @@ class PlantStore {
 			'/api/v1/machines/fault',
 			{ machineId, reason: reason ?? '' },
 			willFault
-				? `Авария ${machineId}: Go APS мгновенно перенаправил операции на резерв`
+				? `Авария ${machineId}: Go APS перебросил операции + открыл аварийный наряд ТОиР`
 				: `Станок ${machineId} восстановлен и возвращён в производственный график`,
 			willFault ? 'warning' : 'success'
 		);
@@ -544,7 +641,7 @@ class PlantStore {
 		const labels: Record<string, string> = {
 			START_OP: `Запущена операция ЧПУ на ${input.machineId}`,
 			REPORT_GOOD: `Принята годная выработка (+${input.qty ?? 10} шт) на ${input.machineId}`,
-			REPORT_SCRAP: `Брак зафиксирован на ${input.machineId} · партия проверена ОТК`,
+			REPORT_SCRAP: `Брак зафиксирован на ${input.machineId} · себестоимость партии пересчитана`,
 			REPLACE_TOOL: `Режущая пластина заменена на ${input.machineId} (износ 2%)`,
 			RAISE_ANDON: `Вызов e-Andon отправлен службе цеха (${input.machineId})`,
 			RESOLVE_ANDON: 'Инцидент e-Andon закрыт мастером смены',
@@ -620,7 +717,7 @@ class PlantStore {
 			const res = await fetch('/api/v1/reset', { method: 'POST' });
 			if (res.ok) {
 				this.snapshot = (await res.json()) as PlantSnapshot;
-				this.notify('Демо-завод сброшен к начальному состоянию смены', 'info');
+				this.notify('Демо-завод сброшен к эталонному состоянию смены', 'info');
 			}
 		} finally {
 			this.busyAction = null;

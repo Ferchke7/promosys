@@ -1,18 +1,47 @@
 <script lang="ts">
+	import { browser } from '$app/env';
+	import { onMount } from 'svelte';
 	import { plantStore, type GanttTask, type TelemetryPoint } from '#lib/stores/plant.svelte.ts';
 	import Factory3DStudioSection from '#lib/components/Factory3DStudioSection.svelte';
+	import PrintablePassportModal from '#lib/components/PrintablePassportModal.svelte';
 
 	interface Props {
 		fullScreen?: boolean;
+		initialTab?: string;
 	}
 
-	let { fullScreen = false }: Props = $props();
+	let { fullScreen = false, initialTab = '' }: Props = $props();
 
-	type TabId = 'aps' | 'mes' | 'scada' | 'wms' | 'qms' | 'erp' | 'twin3d';
+	export type TabId =
+		| 'executive'
+		| 'aps'
+		| 'mes'
+		| 'scada'
+		| 'wms'
+		| 'qms'
+		| 'cmms'
+		| 'erp'
+		| 'twin3d';
 
 	let activeTab = $state<TabId>('aps');
+	let initializedDefaultTab = false;
+	$effect(() => {
+		if (initialTab) {
+			activeTab = initialTab as TabId;
+			initializedDefaultTab = true;
+		} else if (!initializedDefaultTab) {
+			activeTab = fullScreen ? 'executive' : 'aps';
+			initializedDefaultTab = true;
+		}
+	});
+	let activeRole = $state<string>('all');
+	let tourStep = $state<number>(0);
+	let showTour = $state<boolean>(true);
+	let commandPaletteOpen = $state(false);
+	let commandQuery = $state('');
+	let printModalOpen = $state(false);
 
-	// New Order Form State (APS Tab)
+	// APS Form
 	let newCustomer = $state('АО «Алмалыкский ГМК»');
 	let newProductId = $state('PRD-101');
 	let newPriority = $state('P0');
@@ -20,28 +49,118 @@
 	let newDueMin = $state(240);
 	let selectedGanttTask = $state<GanttTask | null>(null);
 
-	// MES Operator HMI State
+	// MES HMI Form
 	let scrapReason = $state('DEF-01 Отклонение посадочного диаметра > 0.015 мм');
 	let spindleOverridePct = $state(100);
 
-	// WMS Form State
+	// WMS Form
 	let selectedRawCell = $state('RAW-A01');
 	let agvTargetMachine = $state('CNC-01');
 	let truckPlateInput = $state('01 885 BKA (UZ)');
 	let shipCustomerInput = $state('АО «Ташкентский Электромеханический Завод»');
 
-	// QMS Traceability State
+	// QMS Form
 	let selectedPassportOrderId = $state('ORD-2401');
 
-	// API Inspector Raw Preview (ERP/Go Tab)
+	// CMMS Form
+	let cmmsMachineId = $state('CNC-03');
+	let cmmsTitle = $state('Замена подшипника шпинделя и лазерная выверка осей');
+	let cmmsSpare = $state('Подшипник SKF 7014 ACD/P4A');
+
+	// PLM / BOM Constructor Form
+	let bomDrawing = $state('СПЕЦ-610.02.00');
+	let bomName = $state('Ступица тягового электродвигателя');
+	let bomMatSpec = $state('Сталь 40ХН2МА (ГОСТ 4543)');
+	let bomSku = $state('MAT-STEEL-40XH');
+	let bomRawQty = $state(7.2);
+	let bomCost = $state(31.0);
+	let bomPrice = $state(98.0);
+
+	// API / Prometheus Inspector
 	let rawApiOutput = $state<string>('');
 	let rawApiEndpoint = $state<string>('/api/v1/health');
 
 	const snap = $derived(plantStore.snapshot);
 	const selectedMachine = $derived(plantStore.selectedMachine);
 
+	const ROLES: { id: string; title: string; targetTab: TabId }[] = [
+		{ id: 'all', title: 'Все модули (Полный доступ)', targetTab: 'executive' },
+		{ id: 'ceo', title: 'Директор завода (OEE & Себестоимость)', targetTab: 'executive' },
+		{ id: 'pdo', title: 'Диспетчер ПДО (APS Гант)', targetTab: 'aps' },
+		{ id: 'operator', title: 'Оператор ЧПУ (Терминал у станка)', targetTab: 'mes' },
+		{ id: 'chief', title: 'Главный инженер (3D-Цех & SCADA)', targetTab: 'twin3d' },
+		{ id: 'wms', title: 'Начальник склада (WMS & AGV)', targetTab: 'wms' },
+		{ id: 'qms', title: 'Инженер ОТК (КИМ & Паспорта)', targetTab: 'qms' },
+		{ id: 'cmms', title: 'Главный механик (ТОиР & Ресурс)', targetTab: 'cmms' }
+	];
+
+	const GUIDED_STEPS: { title: string; hint: string; tab: TabId; cta: string; run: () => void }[] = [
+		{
+			title: '1. Добавьте срочный заказ P0 в план цеха',
+			hint: 'Go-решатель за микросекунды встроит его в диаграмму Ганта и зарезервирует металл на складе.',
+			tab: 'aps',
+			cta: 'Создать тестовый VIP-заказ ⚡',
+			run: () => {
+				activeTab = 'aps';
+				void plantStore.createOrder({
+					customer: 'АО «Навоийский ГМК — Срочный заказ»',
+					productId: 'PRD-102',
+					priority: 'P0',
+					qtyPlanned: 60,
+					dueOffsetMin: 195
+				});
+			}
+		},
+		{
+			title: '2. Сымитируйте поломку станка CNC-01',
+			hint: 'Посмотрите, как все операции со сломанного станка автоматически перепрыгнут на исправные центры ЧПУ и откроется аварийный наряд ТОиР.',
+			tab: 'aps',
+			cta: 'Вызвать сбой CNC-01 ⚠',
+			run: () => {
+				activeTab = 'aps';
+				void plantStore.toggleFault('CNC-01');
+			}
+		},
+		{
+			title: '3. Сдайте детали с цехового планшета оператора',
+			hint: 'Нажмите кнопку сдачи выработки на экране рабочего у станка — обновятся прогресс заказа, OEE и остатки металла.',
+			tab: 'mes',
+			cta: 'Сдать +12 деталей на CNC-02 ✓',
+			run: () => {
+				activeTab = 'mes';
+				plantStore.selectedMachineId = 'CNC-02';
+				void plantStore.mesAction({ machineId: 'CNC-02', action: 'REPORT_GOOD', qty: 12 });
+			}
+		},
+		{
+			title: '4. Проверьте ремонт в службе главного механика ТОиР',
+			hint: 'Закройте ремонтный наряд, чтобы восстановить ресурс шпинделя и вернуть станок в строй.',
+			tab: 'cmms',
+			cta: 'Открыть ТОиР / CMMS 🔧',
+			run: () => {
+				activeTab = 'cmms';
+			}
+		},
+		{
+			title: '5. Выпустите печатный Паспорт Качества с DataMatrix',
+			hint: 'Откройте официальный сертификат прослеживаемости партии с векторным штрихкодом или скачайте сменный отчёт в Excel/CSV.',
+			tab: 'qms',
+			cta: 'Открыть паспорт качества 🖨',
+			run: () => {
+				activeTab = 'qms';
+				printModalOpen = true;
+			}
+		}
+	];
+
 	const tabs = $derived.by(() => {
-		const base: { id: TabId; code: string; label: string; badge?: string }[] = [
+		const list: { id: TabId; code: string; label: string; badge?: string }[] = [
+			{
+				id: 'executive',
+				code: 'BI & COST',
+				label: 'Сводка и Себестоимость',
+				badge: `Маржа ${snap.energy.shiftMarginPct}%`
+			},
 			{
 				id: 'aps',
 				code: 'APS',
@@ -52,12 +171,12 @@
 				id: 'mes',
 				code: 'MES',
 				label: 'Цех и Терминал ЧПУ',
-				badge: `${snap.kpis.activeOrders} в работе`
+				badge: `${snap.kpis.activeOrders} зак.`
 			},
 			{
 				id: 'scada',
 				code: 'SCADA',
-				label: 'Телеметрия ПЛК 1 Гц',
+				label: 'Осциллограф ПЛК',
 				badge: `${snap.kpis.machinesRunning}/${snap.kpis.machinesTotal}`
 			},
 			{
@@ -69,32 +188,53 @@
 			{
 				id: 'qms',
 				code: 'QMS',
-				label: 'ОТК и Цифровой паспорт',
+				label: 'ОТК и Паспорт QR',
 				badge: `${snap.kpis.quality}%`
 			},
 			{
+				id: 'cmms',
+				code: 'ТОиР',
+				label: 'Ремонты и Ресурс RUL',
+				badge: `${snap.kpis.openCmmsTickets} нар.`
+			},
+			{
 				id: 'erp',
-				code: 'GO + 1C',
-				label: 'Мост 1C:ERP и Go-ядро',
-				badge: snap.runtime.goVersion
+				code: 'BOM & 1C',
+				label: 'Техкарты, 1C и Go API',
+				badge: 'v2.4'
 			}
 		];
 		if (fullScreen) {
-			base.unshift({
+			list.splice(1, 0, {
 				id: 'twin3d',
 				code: '3D TWIN',
-				label: '3D-Цех (Цифровой двойник)',
-				badge: 'LIVE'
+				label: '3D Цифровой Двойник',
+				badge: 'GLB'
 			});
 		}
-		return base;
+		return list;
 	});
 
-	// Group Gantt tasks by shopfloor machine
+	onMount(() => {
+		if (!browser) return;
+		if (initialTab) {
+			activeTab = initialTab as TabId;
+		}
+		const onKey = (e: KeyboardEvent) => {
+			if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+				e.preventDefault();
+				commandPaletteOpen = !commandPaletteOpen;
+			} else if (e.key === 'Escape' && commandPaletteOpen) {
+				commandPaletteOpen = false;
+			}
+		};
+		window.addEventListener('keydown', onKey);
+		return () => window.removeEventListener('keydown', onKey);
+	});
+
 	const ganttMachines = $derived(
 		snap.machines.filter((m) => m.workCenterGroup !== 'WMS_ASRS')
 	);
-
 	const horizonMin = $derived(Math.max(260, snap.schedule.makespanMin + 25));
 
 	function tasksForMachine(machineId: string): GanttTask[] {
@@ -145,16 +285,69 @@
 		});
 	}
 
+	async function submitNewBom(e: SubmitEvent): Promise<void> {
+		e.preventDefault();
+		const created = await plantStore.createProductBom({
+			drawingNumber: bomDrawing,
+			name: bomName,
+			materialSpec: bomMatSpec,
+			rawMaterialSku: bomSku,
+			rawQtyPerUnit: Number(bomRawQty),
+			materialCostUsd: Number(bomCost),
+			targetPriceUsd: Number(bomPrice)
+		});
+		if (created) {
+			newProductId = created.id;
+		}
+	}
+
 	async function inspectApiEndpoint(path: string): Promise<void> {
 		rawApiEndpoint = path;
 		try {
 			const res = await fetch(path);
-			const json = await res.json();
-			rawApiOutput = JSON.stringify(json, null, 2).slice(0, 2600);
+			const text = await res.text();
+			try {
+				rawApiOutput = JSON.stringify(JSON.parse(text), null, 2).slice(0, 2800);
+			} catch {
+				rawApiOutput = text.slice(0, 2800);
+			}
 		} catch (err) {
 			rawApiOutput = String(err);
 		}
 	}
+
+	const quickSearchItems = $derived.by(() => {
+		const q = commandQuery.trim().toLowerCase();
+		const items: { label: string; sub: string; act: () => void }[] = [];
+
+		for (const m of snap.machines) {
+			items.push({
+				label: `${m.id} — ${m.name}`,
+				sub: `Станок · ${m.status} · OEE ${m.oee}%`,
+				act: () => {
+					plantStore.selectedMachineId = m.id;
+					activeTab = 'scada';
+					commandPaletteOpen = false;
+				}
+			});
+		}
+		for (const o of snap.orders) {
+			items.push({
+				label: `${o.id} — ${o.productName}`,
+				sub: `Заказ · ${o.customer} (${o.qtyCompleted}/${o.qtyPlanned} шт)`,
+				act: () => {
+					selectedPassportOrderId = o.id;
+					activeTab = 'qms';
+					commandPaletteOpen = false;
+				}
+			});
+		}
+
+		if (!q) return items.slice(0, 10);
+		return items
+			.filter((x) => x.label.toLowerCase().includes(q) || x.sub.toLowerCase().includes(q))
+			.slice(0, 10);
+	});
 
 	$effect(() => {
 		if (activeTab === 'qms' && selectedPassportOrderId) {
@@ -170,33 +363,145 @@
 		: 'relative border-b border-[var(--border-hairline)] bg-[var(--bg-deep)] py-16 lg:py-24'}
 >
 	<div class="mx-auto max-w-[1680px] px-4 lg:px-8">
-		<!-- Header -->
 		{#if !fullScreen}
-			<div class="mb-8 flex flex-col justify-between gap-6 border-b border-[var(--border-hairline)] pb-7 lg:flex-row lg:items-end">
+			<div class="mb-7 flex flex-col justify-between gap-6 border-b border-[var(--border-hairline)] pb-7 lg:flex-row lg:items-end">
 				<div>
 					<div class="font-mono-tech flex items-center gap-2.5 text-xs tracking-[0.14em] text-[var(--accent)] uppercase">
 						<span class="signal-pulse inline-block h-2 w-2 rounded-full bg-emerald-400"></span>
-						<span>РАБОЧАЯ ДЕМО-СИСТЕМА НА GO · РЕАЛЬНЫЕ АЛГОРИТМЫ APS / MES / WMS / SCADA</span>
+						<span>PRODUCTION-READY СИСТЕМА НА GO v2.4 · 8 РАБОЧИХ ПРОМЫШЛЕННЫХ КОНТУРОВ</span>
 					</div>
 					<h2 class="font-industrial mt-2.5 text-3xl font-extrabold tracking-tight text-[var(--text-primary)] uppercase sm:text-5xl">
 						РАБОЧЕЕ ДЕМО ЭКОСИСТЕМЫ ЗАВОДА
 					</h2>
 				</div>
 
-				<div class="flex flex-wrap items-center gap-3">
+				<div class="flex flex-wrap items-center gap-2.5">
+					<button
+						type="button"
+						onclick={() => (commandPaletteOpen = true)}
+						class="font-mono-tech border border-[var(--border-strong)] bg-[var(--bg-card)] px-3.5 py-2.5 text-xs font-semibold text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+					>
+						🔍 Быстрый поиск [Ctrl+K]
+					</button>
 					<a
 						href="/demo"
-						class="font-mono-tech inline-flex items-center gap-2 border border-[var(--accent)] bg-[var(--accent)] px-4 py-2.5 text-xs font-bold tracking-[0.06em] text-white uppercase transition-all hover:brightness-110"
+						class="font-mono-tech inline-flex items-center gap-2 bg-[var(--accent)] px-4 py-2.5 text-xs font-bold tracking-[0.06em] text-white uppercase transition-all hover:brightness-110"
 					>
-						<span>Открыть полноэкранный пульт (/demo)</span>
+						<span>Развернуть пульт PROMSYS OS (/demo)</span>
 						<span>↗</span>
 					</a>
 					<button
 						type="button"
 						onclick={() => plantStore.resetDemo()}
-						class="font-mono-tech border border-[var(--border-strong)] bg-[var(--bg-card)] px-3.5 py-2.5 text-xs font-semibold text-[var(--text-secondary)] hover:border-[var(--text-primary)] hover:text-[var(--text-primary)]"
+						class="font-mono-tech border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 py-2.5 text-xs text-[var(--text-muted)] hover:border-[var(--text-primary)] hover:text-[var(--text-primary)]"
 					>
-						Сбросить стенд ↺
+						Сброс ↺
+					</button>
+				</div>
+			</div>
+		{:else}
+			<!-- Fullscreen Enterprise Workstation Top Toolbar -->
+			<div class="mb-4 flex flex-wrap items-center justify-between gap-3 border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3.5">
+				<div class="flex flex-wrap items-center gap-3">
+					<span class="font-mono-tech text-[11px] font-bold text-[var(--accent)] uppercase">Рабочее место (Роль):</span>
+					<select
+						value={activeRole}
+						onchange={(e) => {
+							const id = (e.currentTarget as HTMLSelectElement).value;
+							activeRole = id;
+							const role = ROLES.find((r) => r.id === id);
+							if (role) activeTab = role.targetTab;
+						}}
+						class="border border-[var(--border-strong)] bg-[var(--bg-primary)] px-3 py-1.5 font-mono-tech text-xs font-bold text-[var(--text-primary)]"
+					>
+						{#each ROLES as role (role.id)}
+							<option value={role.id}>{role.title}</option>
+						{/each}
+					</select>
+
+					<button
+						type="button"
+						onclick={() => (commandPaletteOpen = true)}
+						class="font-mono-tech border border-[var(--border-hairline)] bg-[var(--bg-primary)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+					>
+						🔍 Поиск заказа / станка [Ctrl+K]
+					</button>
+				</div>
+
+				<div class="flex flex-wrap items-center gap-2 font-mono-tech text-xs">
+					<a
+						href="/api/v1/export/orders.csv"
+						download="promsys_orders_report.csv"
+						class="border border-emerald-500/50 bg-emerald-500/12 px-3 py-1.5 font-bold text-emerald-400 hover:bg-emerald-500 hover:text-black"
+					>
+						⬇ Ведомость заказов (.CSV)
+					</a>
+					<a
+						href="/api/v1/export/shift-report.csv"
+						download="promsys_shift_oee_report.csv"
+						class="border border-sky-500/50 bg-sky-500/12 px-3 py-1.5 font-bold text-sky-400 hover:bg-sky-500 hover:text-black"
+					>
+						⬇ Сменный рапорт OEE (.CSV)
+					</a>
+					<button
+						type="button"
+						onclick={() => plantStore.resetDemo()}
+						class="border border-[var(--border-hairline)] bg-[var(--bg-primary)] px-3 py-1.5 text-[var(--text-secondary)] hover:border-[var(--accent)]"
+					>
+						Сброс стенда ↺
+					</button>
+				</div>
+			</div>
+		{/if}
+
+		<!-- Interactive Guided Presentation Walkthrough Bar ("Что потыкать прямо сейчас") -->
+		{#if showTour}
+			{@const currentGuide = GUIDED_STEPS[tourStep]}
+			<div class="mb-4 flex flex-col justify-between gap-4 border border-[var(--accent)]/45 bg-[var(--accent-soft)] p-4 lg:flex-row lg:items-center">
+				<div>
+					<div class="flex items-center gap-2 font-mono-tech text-[10px] font-bold tracking-[0.12em] text-[var(--accent)] uppercase">
+						<span>ИНТЕРАКТИВНЫЙ ГИД ПО СИСТЕМЕ · ШАГ {tourStep + 1} ИЗ {GUIDED_STEPS.length}</span>
+					</div>
+					<div class="mt-1 text-sm font-bold text-[var(--text-primary)]">{currentGuide.title}</div>
+					<p class="mt-0.5 text-xs text-[var(--text-secondary)]">{currentGuide.hint}</p>
+				</div>
+
+				<div class="flex flex-wrap items-center gap-2 font-mono-tech text-xs shrink-0">
+					<button
+						type="button"
+						onclick={() => {
+							currentGuide.run();
+							if (tourStep < GUIDED_STEPS.length - 1) tourStep += 1;
+						}}
+						class="bg-[var(--accent)] px-4 py-2 font-bold text-white uppercase hover:brightness-110"
+					>
+						{currentGuide.cta}
+					</button>
+					<div class="flex items-center gap-1">
+						{#each GUIDED_STEPS as _, idx (idx)}
+							<button
+								type="button"
+								onclick={() => {
+									tourStep = idx;
+									activeTab = GUIDED_STEPS[idx].tab;
+								}}
+								class={`h-7 w-7 border text-[11px] font-bold ${
+									tourStep === idx
+										? 'border-[var(--accent)] bg-[var(--bg-primary)] text-[var(--accent)]'
+										: 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-muted)]'
+								}`}
+							>
+								{idx + 1}
+							</button>
+						{/each}
+					</div>
+					<button
+						type="button"
+						onclick={() => (showTour = false)}
+						class="px-2 py-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+						title="Скрыть подсказку"
+					>
+						Скрыть ×
 					</button>
 				</div>
 			</div>
@@ -213,9 +518,9 @@
 			</div>
 
 			<div class="border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3.5">
-				<div class="font-mono-tech text-[10px] text-[var(--text-muted)] uppercase">Парк оборудования</div>
+				<div class="font-mono-tech text-[10px] text-[var(--text-muted)] uppercase">Парк станков</div>
 				<div class="font-industrial mt-1 text-2xl font-extrabold text-[var(--text-primary)]">
-					{snap.kpis.machinesRunning} <span class="text-sm font-normal text-[var(--text-muted)]">/ {snap.kpis.machinesTotal} в работе</span>
+					{snap.kpis.machinesRunning} <span class="text-sm font-normal text-[var(--text-muted)]">/ {snap.kpis.machinesTotal}</span>
 				</div>
 				<div class="font-mono-tech mt-0.5 text-[10px] {snap.kpis.machinesFault > 0 ? 'text-red-400 font-bold' : 'text-emerald-400'}">
 					{snap.kpis.machinesFault > 0 ? `⚠ Аварий: ${snap.kpis.machinesFault} ст.` : '● 0 аварийных простоев'}
@@ -228,35 +533,35 @@
 					{snap.schedule.solveTimeUs} <span class="text-sm">мкс</span>
 				</div>
 				<div class="font-mono-tech mt-0.5 text-[10px] text-[var(--text-secondary)]">
-					Экономия наладок: -{snap.schedule.setupReductionPct}%
+					Наладки: -{snap.schedule.setupReductionPct}%
 				</div>
 			</div>
 
 			<div class="border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3.5">
-				<div class="font-mono-tech text-[10px] text-[var(--text-muted)] uppercase">Выработка смены</div>
-				<div class="font-industrial mt-1 text-2xl font-extrabold text-[var(--text-primary)]">
-					{snap.kpis.partsProducedShift.toLocaleString()} <span class="text-sm font-normal text-[var(--text-muted)]">дет.</span>
+				<div class="font-mono-tech text-[10px] text-[var(--text-muted)] uppercase">Экономика смены</div>
+				<div class="font-industrial mt-1 text-2xl font-extrabold text-emerald-400">
+					${snap.energy.shiftRevenueUsd.toLocaleString()}
 				</div>
 				<div class="font-mono-tech mt-0.5 text-[10px] text-[var(--text-secondary)]">
-					Изолятор брака: {snap.kpis.scrapPartsShift} шт
+					Маржа: {snap.energy.shiftMarginPct}% · {snap.kpis.partsProducedShift} дет.
 				</div>
 			</div>
 
 			<div class="border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3.5">
-				<div class="font-mono-tech text-[10px] text-[var(--text-muted)] uppercase">Склад WMS и AGV</div>
-				<div class="font-industrial mt-1 text-2xl font-extrabold text-sky-400">
-					{snap.kpis.wmsUtilizationPct}%
+				<div class="font-mono-tech text-[10px] text-[var(--text-muted)] uppercase">Энергоучёт EMS</div>
+				<div class="font-industrial mt-1 text-2xl font-extrabold text-amber-400">
+					{snap.energy.totalEnergyKwhShift} <span class="text-xs">кВт·ч</span>
 				</div>
 				<div class="font-mono-tech mt-0.5 text-[10px] text-[var(--text-secondary)]">
-					4 AGV активны · {snap.shipments.length} отгрузки
+					{snap.energy.specificKwhPerPart} кВт·ч/дет.
 				</div>
 			</div>
 
 			<div class="border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3.5">
-				<div class="font-mono-tech text-[10px] text-[var(--text-muted)] uppercase">Статус Go-сервера</div>
-				<div class="mt-1 flex items-center gap-2 font-mono-tech text-sm font-bold {plantStore.connected ? 'text-emerald-400' : 'text-amber-400'}">
+				<div class="font-mono-tech text-[10px] text-[var(--text-muted)] uppercase">Ядро Go + WAL Диск</div>
+				<div class="mt-1 flex items-center gap-2 font-mono-tech text-xs font-bold {plantStore.connected ? 'text-emerald-400' : 'text-amber-400'}">
 					<span class="h-2 w-2 rounded-full bg-current"></span>
-					<span>{plantStore.connected ? 'SSE ПОТОК ОНЛАЙН' : 'СИНХРОНИЗАЦИЯ...'}</span>
+					<span>{plantStore.connected ? 'SSE + WAL ONLINE' : 'ПОДКЛЮЧЕНИЕ...'}</span>
 				</div>
 				<div class="font-mono-tech mt-1 text-[10px] text-[var(--text-secondary)]">
 					RAM {snap.runtime.heapAllocMb} МБ · {snap.runtime.goroutines} горутин
@@ -264,7 +569,6 @@
 			</div>
 		</div>
 
-		<!-- Toast Feedback Banner -->
 		{#if plantStore.lastToast}
 			<div
 				class={`mb-4 flex items-center justify-between border px-4 py-2.5 font-mono-tech text-xs font-semibold ${
@@ -280,27 +584,27 @@
 			</div>
 		{/if}
 
-		<!-- Workstation Subsystem Navigation Tabs -->
+		<!-- Subsystem Navigation Tabs -->
 		<div class="flex flex-wrap border-t border-l border-[var(--border-hairline)] bg-[var(--bg-card)]">
 			{#each tabs as tab (tab.id)}
 				{@const active = activeTab === tab.id}
 				<button
 					type="button"
 					onclick={() => (activeTab = tab.id)}
-					class={`flex flex-1 min-w-[165px] items-center justify-between gap-2 border-r border-b px-4 py-3.5 text-left transition-colors ${
+					class={`flex flex-1 min-w-[148px] items-center justify-between gap-2 border-r border-b px-3.5 py-3 text-left transition-colors ${
 						active
 							? 'border-r-[var(--border-hairline)] border-b-2 border-b-[var(--accent)] bg-[var(--bg-primary)] text-[var(--text-primary)]'
 							: 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
 					}`}
 				>
-					<div>
-						<div class="font-mono-tech text-[10px] font-bold tracking-[0.12em] {active ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'}">
+					<div class="min-w-0">
+						<div class="font-mono-tech text-[10px] font-bold tracking-[0.1em] {active ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'}">
 							{tab.code}
 						</div>
-						<div class="mt-0.5 text-xs font-bold sm:text-sm">{tab.label}</div>
+						<div class="mt-0.5 truncate text-xs font-bold">{tab.label}</div>
 					</div>
 					{#if tab.badge}
-						<span class="font-mono-tech border border-[var(--border-hairline)] bg-[var(--bg-deep)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
+						<span class="shrink-0 font-mono-tech border border-[var(--border-hairline)] bg-[var(--bg-deep)] px-1.5 py-0.5 text-[9px] font-semibold text-[var(--text-secondary)]">
 							{tab.badge}
 						</span>
 					{/if}
@@ -313,12 +617,156 @@
 			{#if activeTab === 'twin3d'}
 				<Factory3DStudioSection embedded />
 
+			{:else if activeTab === 'executive'}
+				<!-- ===================================================== -->
+				<!-- TAB: EXECUTIVE BI, LIVE UNIT COSTING & CSV EXPORTS    -->
+				<!-- ===================================================== -->
+				<div class="space-y-6">
+					<div class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
+						<div>
+							<div class="font-mono-tech text-[10px] font-bold text-[var(--accent)] uppercase">
+								ПАНЕЛЬ ДИРЕКТОРА И ФИНАНСОВОГО КОНТРОЛЛЕРА ЦЕХА
+							</div>
+							<h3 class="font-industrial text-xl font-bold text-[var(--text-primary)] uppercase">
+								Онлайн-себестоимость партий, OEE и энергобаланс смены
+							</h3>
+						</div>
+
+						<div class="flex flex-wrap gap-2 font-mono-tech text-xs">
+							<a
+								href="/api/v1/export/orders.csv"
+								download="promsys_orders_report.csv"
+								class="bg-emerald-600 px-4 py-2 font-bold text-white uppercase hover:bg-emerald-500"
+							>
+								⬇ Выгрузить заказы и себестоимость (.CSV / Excel)
+							</a>
+							<a
+								href="/api/v1/export/shift-report.csv"
+								download="promsys_shift_oee_report.csv"
+								class="border border-[var(--border-strong)] bg-[var(--bg-card)] px-4 py-2 font-bold text-[var(--text-primary)] uppercase hover:border-[var(--accent)]"
+							>
+								⬇ Рапорт работы станков (.CSV)
+							</a>
+						</div>
+					</div>
+
+					<div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
+						<!-- Card 1: OEE Factors -->
+						<div class="border border-[var(--border-hairline)] bg-[var(--bg-card)] p-5">
+							<div class="font-mono-tech text-xs font-bold text-[var(--text-muted)] uppercase">Декомпозиция эффективности OEE</div>
+							<div class="font-industrial mt-2 text-4xl font-extrabold text-emerald-400">{snap.kpis.plantOee}%</div>
+							<div class="mt-4 space-y-3 font-mono-tech text-xs">
+								{#each [
+									{ label: 'Доступность фонда времени', val: snap.kpis.availability, color: 'bg-sky-500' },
+									{ label: 'Соблюдение скоростного такта', val: snap.kpis.performance, color: 'bg-emerald-500' },
+									{ label: 'Выход годной продукции (FTQ)', val: snap.kpis.quality, color: 'bg-amber-400' }
+								] as bar (bar.label)}
+									<div>
+										<div class="mb-1 flex justify-between">
+											<span class="text-[var(--text-secondary)]">{bar.label}</span>
+											<b>{bar.val}%</b>
+										</div>
+										<div class="h-2 w-full bg-[var(--border-hairline)]">
+											<div class={`h-full ${bar.color}`} style="width: {bar.val}%;"></div>
+										</div>
+									</div>
+								{/each}
+							</div>
+						</div>
+
+						<!-- Card 2: Energy & UZS Tariff Accounting -->
+						<div class="border border-[var(--border-hairline)] bg-[var(--bg-card)] p-5">
+							<div class="font-mono-tech text-xs font-bold text-[var(--text-muted)] uppercase">Энергоменеджмент цеха (АСКУЭ)</div>
+							<div class="font-industrial mt-2 text-4xl font-extrabold text-amber-400">
+								{snap.energy.shiftEnergyCostUzs.toLocaleString()} <span class="text-base">сум</span>
+							</div>
+							<div class="font-mono-tech mt-1 text-xs text-[var(--text-secondary)]">
+								Тариф промплощадки: {snap.energy.tariffUzsPerKwh} сум / кВт·ч
+							</div>
+							<div class="mt-4 grid grid-cols-2 gap-2 font-mono-tech text-xs">
+								<div class="border border-[var(--border-hairline)] bg-[var(--bg-primary)] p-2.5">
+									<div class="text-[10px] text-[var(--text-muted)]">РАСХОД СМЕНЫ</div>
+									<div class="mt-0.5 font-bold">{snap.energy.totalEnergyKwhShift} кВт·ч</div>
+								</div>
+								<div class="border border-[var(--border-hairline)] bg-[var(--bg-primary)] p-2.5">
+									<div class="text-[10px] text-[var(--text-muted)]">ПИК ЛИМИТА</div>
+									<div class="mt-0.5 font-bold">{snap.energy.currentLoadKw} / {snap.energy.peakLimitKw} кВт</div>
+								</div>
+							</div>
+						</div>
+
+						<!-- Card 3: APS Savings Proof -->
+						<div class="border border-[var(--border-hairline)] bg-[var(--bg-card)] p-5">
+							<div class="font-mono-tech text-xs font-bold text-[var(--text-muted)] uppercase">Эффект математического Go APS</div>
+							<div class="font-industrial mt-2 text-4xl font-extrabold text-[var(--accent)]">
+								+{snap.schedule.setupSavedMin} <span class="text-base">мин</span>
+							</div>
+							<div class="font-mono-tech mt-1 text-xs text-[var(--text-secondary)]">
+								сэкономлено машинного времени в текущей смене за счёт группировки оснастки
+							</div>
+							<div class="mt-4 grid grid-cols-2 gap-2 font-mono-tech text-xs">
+								<div class="border border-[var(--border-hairline)] bg-[var(--bg-primary)] p-2.5">
+									<div class="text-[10px] text-[var(--text-muted)]">ЗАКАЗЫ В СРОК</div>
+									<div class="mt-0.5 font-bold text-emerald-400">{snap.kpis.onTimeDeliveryPct}%</div>
+								</div>
+								<div class="border border-[var(--border-hairline)] bg-[var(--bg-primary)] p-2.5">
+									<div class="text-[10px] text-[var(--text-muted)]">ЗАГРУЗКА ЧПУ</div>
+									<div class="mt-0.5 font-bold text-sky-400">{snap.schedule.avgUtilizationPct}%</div>
+								</div>
+							</div>
+						</div>
+					</div>
+
+					<!-- Live Unit Costing Table per Order -->
+					<div class="overflow-x-auto border border-[var(--border-hairline)] bg-[var(--bg-card)]">
+						<table class="w-full text-left font-mono-tech text-xs">
+							<thead class="border-b border-[var(--border-hairline)] bg-[var(--bg-deep)] text-[10px] text-[var(--text-muted)] uppercase">
+								<tr>
+									<th class="px-4 py-3">Заказ / 1C</th>
+									<th class="px-4 py-3">Заказчик</th>
+									<th class="px-4 py-3">Изделие</th>
+									<th class="px-4 py-3">Выпуск</th>
+									<th class="px-4 py-3">Себест. План</th>
+									<th class="px-4 py-3">Себест. Факт</th>
+									<th class="px-4 py-3">Маржа</th>
+									<th class="px-4 py-3">Паспорт</th>
+								</tr>
+							</thead>
+							<tbody class="divide-y divide-[var(--border-hairline)]">
+								{#each snap.orders as o (o.id)}
+									<tr class="hover:bg-[var(--bg-elevated)]">
+										<td class="px-4 py-3 font-bold text-[var(--accent)]">{o.id} <span class="block text-[10px] font-normal text-[var(--text-muted)]">{o.erpRef}</span></td>
+										<td class="px-4 py-3 text-[var(--text-secondary)]">{o.customer}</td>
+										<td class="px-4 py-3 font-sans font-semibold text-[var(--text-primary)]">{o.productName}</td>
+										<td class="px-4 py-3 font-bold">{o.qtyCompleted}/{o.qtyPlanned} шт</td>
+										<td class="px-4 py-3 text-[var(--text-muted)]">${o.plannedCostUsd}</td>
+										<td class="px-4 py-3 font-bold text-emerald-400">${o.actualCostUsd}</td>
+										<td class="px-4 py-3 font-bold text-sky-400">{o.marginPct}%</td>
+										<td class="px-4 py-3">
+											<button
+												type="button"
+												onclick={async () => {
+													selectedPassportOrderId = o.id;
+													await plantStore.loadPassport(o.id);
+													printModalOpen = true;
+												}}
+												class="border border-[var(--border-strong)] px-2.5 py-1 text-[10px] font-bold hover:border-[var(--accent)] hover:text-[var(--accent)]"
+											>
+												🖨 QR-Паспорт
+											</button>
+										</td>
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+					</div>
+				</div>
+
 			{:else if activeTab === 'aps'}
 				<!-- ===================================================== -->
-				<!-- TAB 1: GO APS FINITE-CAPACITY SCHEDULER & GANTT CHART -->
+				<!-- TAB: GO APS FINITE-CAPACITY SCHEDULER & GANTT CHART   -->
 				<!-- ===================================================== -->
 				<div class="grid grid-cols-1 gap-6 xl:grid-cols-12">
-					<!-- Left: Solver Controls & Real Order Creation Form -->
 					<div class="space-y-5 xl:col-span-4">
 						<div class="border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4">
 							<div class="font-mono-tech text-[10px] font-bold tracking-[0.12em] text-[var(--accent)] uppercase">
@@ -353,7 +801,6 @@
 								</button>
 							</div>
 
-							<!-- Side-by-Side Mathematical Proof -->
 							<div class="mt-4 grid grid-cols-2 gap-2 border-t border-[var(--border-hairline)] pt-3 font-mono-tech text-xs">
 								<div class="border border-[var(--border-hairline)] bg-[var(--bg-primary)] p-2.5">
 									<div class="text-[10px] text-[var(--text-muted)]">ВРЕМЯ НАЛАДОК</div>
@@ -376,13 +823,12 @@
 							</div>
 						</div>
 
-						<!-- Create Real Production Order Form -->
 						<form onsubmit={submitNewOrder} class="border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 space-y-3">
 							<div class="flex items-center justify-between">
 								<div class="font-mono-tech text-[10px] font-bold tracking-[0.12em] text-[var(--accent)] uppercase">
 									+ Добавить заказ в план цеха
 								</div>
-								<span class="font-mono-tech text-[10px] text-[var(--text-muted)]">POST /api/v1/orders</span>
+								<span class="font-mono-tech text-[10px] text-[var(--text-muted)]">WAL Persisted</span>
 							</div>
 
 							<div>
@@ -456,7 +902,6 @@
 						</form>
 					</div>
 
-					<!-- Right: Live Finite-Capacity Multi-Machine Gantt Chart -->
 					<div class="flex flex-col justify-between border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 xl:col-span-8">
 						<div>
 							<div class="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-3">
@@ -465,7 +910,7 @@
 										Интерактивная диаграмма Ганта по рабочим центрам ({snap.schedule.totalTasks} операций)
 									</div>
 									<div class="font-mono-tech text-[11px] text-[var(--text-muted)]">
-										Жёлтый сегмент = переналадка оснастки · Цветной блок = обработка партии · Нажмите любую операцию или проверьте автообход аварии:
+										Нажмите на любой блок операции или проверьте мгновенный обход поломки станка:
 									</div>
 								</div>
 
@@ -491,7 +936,6 @@
 								</div>
 							</div>
 
-							<!-- Time Axis Ruler -->
 							<div class="mb-2 grid grid-cols-12 items-center font-mono-tech text-[10px] text-[var(--text-muted)]">
 								<div class="col-span-3 pr-2 uppercase">Станок ЧПУ / Пост</div>
 								<div class="col-span-9 flex justify-between border-b border-[var(--border-hairline)] pb-1">
@@ -503,7 +947,6 @@
 								</div>
 							</div>
 
-							<!-- Machine Gantt Rows -->
 							<div class="space-y-2">
 								{#each ganttMachines as m (m.id)}
 									{@const rowTasks = tasksForMachine(m.id)}
@@ -522,7 +965,7 @@
 														class={`h-2 w-2 shrink-0 rounded-full ${
 															m.status === 'FAULT'
 																? 'bg-red-500 animate-ping'
-																: m.status === 'SETUP'
+																: m.status === 'SETUP' || m.status === 'MAINTENANCE'
 																	? 'bg-amber-400'
 																	: 'bg-emerald-400'
 														}`}
@@ -534,9 +977,9 @@
 										</button>
 
 										<div class="relative col-span-9 h-10 overflow-hidden border border-[var(--border-hairline)] bg-[var(--bg-primary)]">
-											{#if m.status === 'FAULT'}
+											{#if m.status === 'FAULT' || m.status === 'MAINTENANCE'}
 												<div class="flex h-full items-center justify-center bg-red-950/55 font-mono-tech text-[11px] font-bold text-red-300 uppercase">
-													⛔ АВАРИЙНЫЙ ОСТАНОВ — ВСЕ ОПЕРАЦИИ АВТОМАТИЧЕСКИ ПЕРЕБРОШЕНЫ НА РЕЗЕРВ
+													⛔ {m.status === 'FAULT' ? 'АВАРИЙНЫЙ ОСТАНОВ' : 'ОКНО РЕМОНТА ТОиР'} — ОПЕРАЦИИ ПЕРЕБРОШЕНЫ НА РЕЗЕРВ
 												</div>
 											{:else}
 												{#each rowTasks as task (task.taskId)}
@@ -545,7 +988,6 @@
 													{@const runLeft = (task.runStartMin / horizonMin) * 100}
 													{@const runWidth = Math.max(2.2, (task.runDurationMin / horizonMin) * 100)}
 
-													<!-- Amber Setup Block -->
 													<div
 														style="left: {setupLeft}%; width: {setupWidth}%;"
 														title={`Переналадка ${task.setupDurationMin} мин (${task.setupFamily})`}
@@ -554,7 +996,6 @@
 														}`}
 													></div>
 
-													<!-- Operation Execution Bar -->
 													<button
 														type="button"
 														onclick={() => (selectedGanttTask = task)}
@@ -573,7 +1014,6 @@
 							</div>
 						</div>
 
-						<!-- Selected Gantt Operation Inspector Footer -->
 						<div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-3 font-mono-tech text-xs">
 							{#if selectedGanttTask}
 								<div class="flex flex-wrap items-center gap-3">
@@ -581,7 +1021,7 @@
 									<span class="font-bold text-[var(--text-primary)]">{selectedGanttTask.opTitle}</span>
 									<span class="text-[var(--text-secondary)]">
 										Станок: <b>{selectedGanttTask.machineId}</b> · Наладка: <b>{selectedGanttTask.setupDurationMin} мин</b>
-										{selectedGanttTask.setupSaved ? '(⚡ сэкономлено группировкой оснастки!)' : ''} · Работа: <b>{selectedGanttTask.runDurationMin} мин</b>
+										{selectedGanttTask.setupSaved ? '(⚡ сэкономлено группировкой!)' : ''} · Работа: <b>{selectedGanttTask.runDurationMin} мин</b>
 									</span>
 								</div>
 								<button
@@ -596,11 +1036,11 @@
 								</button>
 							{:else}
 								<div class="flex flex-wrap items-center gap-4 text-[11px] text-[var(--text-muted)]">
-									<span class="flex items-center gap-1.5"><i class="inline-block h-2.5 w-2.5 bg-[#ff3b00]"></i> P0 Срочный заказ</span>
+									<span class="flex items-center gap-1.5"><i class="inline-block h-2.5 w-2.5 bg-[#ff3b00]"></i> P0 Срочный</span>
 									<span class="flex items-center gap-1.5"><i class="inline-block h-2.5 w-2.5 bg-sky-600"></i> P1 Высокий</span>
 									<span class="flex items-center gap-1.5"><i class="inline-block h-2.5 w-2.5 bg-emerald-600"></i> P2 Плановый</span>
-									<span class="flex items-center gap-1.5"><i class="inline-block h-2.5 w-2.5 bg-amber-400"></i> Полная переналадка (26 мин)</span>
-									<span class="flex items-center gap-1.5"><i class="inline-block h-2.5 w-2.5 bg-emerald-400"></i> Быстрая переналадка (4 мин)</span>
+									<span class="flex items-center gap-1.5"><i class="inline-block h-2.5 w-2.5 bg-amber-400"></i> Наладка (26 мин)</span>
+									<span class="flex items-center gap-1.5"><i class="inline-block h-2.5 w-2.5 bg-emerald-400"></i> Групповая наладка (4 мин)</span>
 								</div>
 							{/if}
 						</div>
@@ -609,15 +1049,14 @@
 
 			{:else if activeTab === 'mes'}
 				<!-- ===================================================== -->
-				<!-- TAB 2: MES DISPATCHER & GLOVE-READY OPERATOR HMI      -->
+				<!-- TAB: MES DISPATCHER & GLOVE-READY OPERATOR HMI        -->
 				<!-- ===================================================== -->
 				<div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
-					<!-- Left: Live Work Orders & Active Andon Alerts -->
 					<div class="space-y-5 lg:col-span-6">
 						<div class="border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4">
 							<div class="mb-3 flex items-center justify-between">
 								<h3 class="font-mono-tech text-xs font-bold text-[var(--text-primary)] uppercase">
-									Сменная ведомость производственных заказов ({snap.orders.length})
+									Сменная ведомость заказов ({snap.orders.length})
 								</h3>
 								<span class="font-mono-tech text-[10px] text-emerald-400">БЕЗБУМАЖНЫЙ КОНТУР MES</span>
 							</div>
@@ -632,22 +1071,12 @@
 												<span class="text-[10px] text-[var(--text-muted)]">{ord.erpRef}</span>
 												<span class="border border-[var(--border-hairline)] px-1.5 py-0.5 text-[10px] font-bold">{ord.priority}</span>
 											</div>
-											<span
-												class={`px-2 py-0.5 text-[10px] font-bold ${
-													ord.status === 'COMPLETED'
-														? 'bg-emerald-500/20 text-emerald-300'
-														: ord.onTime
-															? 'bg-sky-500/15 text-sky-300'
-															: 'bg-amber-500/20 text-amber-300'
-												}`}
-											>
-												{ord.status === 'COMPLETED' ? 'ГОТОВО · НА СКЛАДЕ ГП' : `ОП.${ord.currentOpCode} · ФИНИШ ~${ord.estimatedFinishMin} МИН`}
-											</span>
+											<span class="text-[10px] font-bold text-emerald-400">Себест.: ${ord.actualCostUsd}</span>
 										</div>
 
 										<div class="mt-1.5 text-sm font-bold text-[var(--text-primary)]">{ord.productName}</div>
 										<div class="font-mono-tech text-[11px] text-[var(--text-secondary)]">
-											Заказчик: {ord.customer} · Плавка: {ord.heatCert}
+											{ord.customer} · Плавка: {ord.heatCert}
 										</div>
 
 										<div class="mt-2.5 flex items-center gap-3">
@@ -663,10 +1092,9 @@
 							</div>
 						</div>
 
-						<!-- e-Andon Shopfloor Alerts -->
 						<div class="border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4">
 							<div class="mb-3 flex items-center justify-between font-mono-tech text-xs">
-								<span class="font-bold text-[var(--text-primary)] uppercase">Сигналы цехового оповещения e-Andon</span>
+								<span class="font-bold text-[var(--text-primary)] uppercase">Сигналы e-Andon</span>
 								<span class="text-[var(--accent)] font-bold">Открыто: {snap.kpis.openAndonAlerts}</span>
 							</div>
 							<div class="space-y-2 max-h-48 overflow-y-auto">
@@ -686,7 +1114,6 @@
 													{alert.resolved ? 'ЗАКРЫТ' : alert.category}
 												</span>
 												<span class="font-bold text-[var(--text-primary)]">{alert.machineId}</span>
-												<span class="text-[10px] text-[var(--text-muted)]">{alert.createdAt}</span>
 											</div>
 											<div class="mt-1 text-[11px] text-[var(--text-secondary)]">{alert.message}</div>
 										</div>
@@ -710,7 +1137,6 @@
 						</div>
 					</div>
 
-					<!-- Right: Real Industrial Operator HMI Tablet Simulator -->
 					<div class="border-2 border-[var(--border-strong)] bg-[#0b0f15] p-5 text-[#f4f2ec] lg:col-span-6">
 						<div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/12 pb-3">
 							<div>
@@ -718,7 +1144,7 @@
 									ЦЕХОВОЙ ТЕРМИНАЛ ОПЕРАТОРА (HMI У СТАНКА)
 								</div>
 								<div class="mt-0.5 text-xs text-white/65">
-									Именно так выглядит сенсорный экран рабочего в цеху — выберите станок и нажмите кнопки сдачи деталей:
+									Экран рабочего у стойки ЧПУ — выберите пост и сдайте выработку в 1 клик:
 								</div>
 							</div>
 
@@ -741,7 +1167,7 @@
 										class={`mt-1 text-base font-bold ${
 											selectedMachine.status === 'FAULT'
 												? 'text-red-400'
-												: selectedMachine.status === 'SETUP'
+												: selectedMachine.status === 'SETUP' || selectedMachine.status === 'MAINTENANCE'
 													? 'text-amber-300'
 													: 'text-emerald-400'
 										}`}
@@ -764,16 +1190,15 @@
 							</div>
 
 							<div class="mt-3 border border-white/10 bg-white/[0.02] p-3.5">
-								<div class="font-mono-tech text-[10px] text-white/50 uppercase">Обрабатываемая деталь по маршрутной карте</div>
+								<div class="font-mono-tech text-[10px] text-white/50 uppercase">Обрабатываемая деталь</div>
 								<div class="mt-0.5 text-base font-bold text-white">{selectedMachine.currentProduct}</div>
 								<div class="mt-1 flex flex-wrap gap-4 font-mono-tech text-xs text-white/65">
 									<span>Оператор: <b class="text-white">{selectedMachine.operatorName}</b></span>
-									<span>Износ инструмента: <b class={selectedMachine.toolWearPct > 75 ? 'text-amber-400' : 'text-emerald-400'}>{selectedMachine.toolWearPct}%</b></span>
-									<span>OEE поста: <b class="text-sky-400">{selectedMachine.oee}%</b></span>
+									<span>Износ: <b class={selectedMachine.toolWearPct > 75 ? 'text-amber-400' : 'text-emerald-400'}>{selectedMachine.toolWearPct}%</b></span>
+									<span>Ресурс RUL: <b class="text-sky-400">{selectedMachine.rulHours} ч</b></span>
 								</div>
 							</div>
 
-							<!-- Big Touch-Glove Action Buttons -->
 							<div class="mt-4 grid grid-cols-2 gap-2.5 font-mono-tech text-xs">
 								<button
 									type="button"
@@ -826,7 +1251,6 @@
 								</button>
 							</div>
 
-							<!-- Scrap Registration + CNC Spindle Override -->
 							<div class="mt-4 grid grid-cols-1 gap-3 border-t border-white/10 pt-3 sm:grid-cols-2">
 								<div>
 									<label for="hmi-scrap" class="font-mono-tech block text-[10px] text-white/50 uppercase">Фиксация брака ОТК</label>
@@ -886,10 +1310,9 @@
 
 			{:else if activeTab === 'scada'}
 				<!-- ===================================================== -->
-				<!-- TAB 3: SCADA / PLC LIVE OSCILLOSCOPE TELEMETRY        -->
+				<!-- TAB: SCADA / PLC LIVE OSCILLOSCOPE TELEMETRY          -->
 				<!-- ===================================================== -->
 				<div class="space-y-5">
-					<!-- Machine Selector Strip -->
 					<div class="flex flex-wrap gap-1.5">
 						{#each snap.machines as m (m.id)}
 							{@const sel = selectedMachine?.id === m.id}
@@ -906,7 +1329,7 @@
 									class={`h-2 w-2 rounded-full ${
 										m.status === 'FAULT'
 											? 'bg-red-400'
-											: m.status === 'SETUP'
+											: m.status === 'SETUP' || m.status === 'MAINTENANCE'
 												? 'bg-amber-400'
 												: 'bg-emerald-400'
 									}`}
@@ -941,9 +1364,7 @@
 							</button>
 						</div>
 
-						<!-- 3 Live Oscilloscope SVG Charts -->
 						<div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
-							<!-- Chart 1: Spindle Load % -->
 							<div class="border border-[var(--border-hairline)] bg-[#090d12] p-4 text-white">
 								<div class="flex items-baseline justify-between font-mono-tech">
 									<span class="text-[10px] text-white/50 uppercase">Нагрузка привода (%)</span>
@@ -963,7 +1384,6 @@
 								</div>
 							</div>
 
-							<!-- Chart 2: ISO 10816 Vibration mm/s -->
 							<div class="border border-[var(--border-hairline)] bg-[#090d12] p-4 text-white">
 								<div class="flex items-baseline justify-between font-mono-tech">
 									<span class="text-[10px] text-white/50 uppercase">Вибрация узла (ISO 10816)</span>
@@ -982,11 +1402,10 @@
 								</svg>
 								<div class="mt-2 flex justify-between font-mono-tech text-[10px] text-white/50">
 									<span>Порог тревоги: 4.50 мм/с</span>
-									<span>Износ: {selectedMachine.toolWearPct}%</span>
+									<span>Индекс здоровья: {selectedMachine.healthScore}%</span>
 								</div>
 							</div>
 
-							<!-- Chart 3: Bearing Temp & Power kW -->
 							<div class="border border-[var(--border-hairline)] bg-[#090d12] p-4 text-white">
 								<div class="flex items-baseline justify-between font-mono-tech">
 									<span class="text-[10px] text-white/50 uppercase">Температура / Энергия</span>
@@ -1003,7 +1422,7 @@
 									/>
 								</svg>
 								<div class="mt-2 flex justify-between font-mono-tech text-[10px] text-white/50">
-									<span>Давление СОЖ: {selectedMachine.coolantBar} бар</span>
+									<span>Смена: {selectedMachine.energyKwhShift} кВт·ч</span>
 									<span>Такт: {selectedMachine.cycleTimeSec} с</span>
 								</div>
 							</div>
@@ -1013,10 +1432,9 @@
 
 			{:else if activeTab === 'wms'}
 				<!-- ===================================================== -->
-				<!-- TAB 4: WMS ADDRESS WAREHOUSE, LOTS & AGV DISPATCH     -->
+				<!-- TAB: WMS ADDRESS WAREHOUSE, LOTS & AGV DISPATCH       -->
 				<!-- ===================================================== -->
 				<div class="grid grid-cols-1 gap-6 xl:grid-cols-12">
-					<!-- Address Storage Cells Grid -->
 					<div class="space-y-4 xl:col-span-8">
 						<div class="flex flex-wrap items-center justify-between gap-2">
 							<h3 class="font-mono-tech text-xs font-bold text-[var(--text-primary)] uppercase">
@@ -1067,9 +1485,7 @@
 						</div>
 					</div>
 
-					<!-- Right: Live WMS Operations & AGV Fleet -->
 					<div class="space-y-4 xl:col-span-4">
-						<!-- Action 1: Receive Raw Material Lot -->
 						<div class="border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 space-y-3">
 							<div class="font-mono-tech text-[10px] font-bold text-sky-400 uppercase">
 								1. Приёмка плавки металла на склад сырья
@@ -1098,7 +1514,6 @@
 							</div>
 						</div>
 
-						<!-- Action 2: Dispatch Autonomous AGV -->
 						<div class="border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 space-y-3">
 							<div class="font-mono-tech text-[10px] font-bold text-amber-400 uppercase">
 								2. Внутрицеховая логистика (Флот AGV)
@@ -1140,7 +1555,6 @@
 							</div>
 						</div>
 
-						<!-- Action 3: Outbound Truck Shipment & TTN -->
 						<div class="border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 space-y-2.5">
 							<div class="font-mono-tech text-[10px] font-bold text-emerald-400 uppercase">
 								3. Отгрузка готовой продукции (Док №1 + ЭДО ТТН)
@@ -1175,10 +1589,9 @@
 
 			{:else if activeTab === 'qms'}
 				<!-- ===================================================== -->
-				<!-- TAB 5: QMS CMM INSPECTION & DIGITAL BATCH PASSPORT    -->
+				<!-- TAB: QMS CMM INSPECTION & PRINTABLE QR PASSPORT       -->
 				<!-- ===================================================== -->
 				<div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
-					<!-- Left: Digital Batch Genealogy Passport -->
 					<div class="border border-[var(--border-hairline)] bg-[var(--bg-card)] p-5 lg:col-span-7">
 						<div class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
 							<div>
@@ -1190,15 +1603,24 @@
 								</h3>
 							</div>
 
-							<select
-								bind:value={selectedPassportOrderId}
-								onchange={() => plantStore.loadPassport(selectedPassportOrderId)}
-								class="border border-[var(--border-strong)] bg-[var(--bg-primary)] px-3 py-2 font-mono-tech text-xs font-bold"
-							>
-								{#each snap.orders as o (o.id)}
-									<option value={o.id}>{o.id} · {o.lotNumber} ({o.productName})</option>
-								{/each}
-							</select>
+							<div class="flex flex-wrap items-center gap-2">
+								<select
+									bind:value={selectedPassportOrderId}
+									onchange={() => plantStore.loadPassport(selectedPassportOrderId)}
+									class="border border-[var(--border-strong)] bg-[var(--bg-primary)] px-3 py-2 font-mono-tech text-xs font-bold"
+								>
+									{#each snap.orders as o (o.id)}
+										<option value={o.id}>{o.id} · {o.lotNumber}</option>
+									{/each}
+								</select>
+								<button
+									type="button"
+									onclick={() => (printModalOpen = true)}
+									class="bg-[var(--accent)] px-3.5 py-2 font-mono-tech text-xs font-bold text-white uppercase hover:brightness-110"
+								>
+									🖨 Печатный паспорт (QR)
+								</button>
+							</div>
 						</div>
 
 						{#if plantStore.passport}
@@ -1227,7 +1649,6 @@
 						{/if}
 					</div>
 
-					<!-- Right: Live 3D CMM ZEISS Measurement Console -->
 					<div class="space-y-4 lg:col-span-5">
 						<div class="border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 space-y-3">
 							<div class="font-mono-tech text-xs font-bold text-[var(--text-primary)] uppercase">
@@ -1282,36 +1703,207 @@
 					</div>
 				</div>
 
-			{:else if activeTab === 'erp'}
+			{:else if activeTab === 'cmms'}
 				<!-- ===================================================== -->
-				<!-- TAB 6: 1C:ERP BRIDGE & NATIVE GO RUNTIME INSPECTOR    -->
+				<!-- TAB: CMMS / ТОиР MAINTENANCE & PREDICTIVE RUL         -->
 				<!-- ===================================================== -->
 				<div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+					<!-- Left: Predictive Reliability & Health Matrix -->
 					<div class="border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 lg:col-span-6">
-						<div class="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
-							<div>
-								<div class="font-mono-tech text-[10px] font-bold text-[var(--accent)] uppercase">
-									ДВУСТОРОННЯЯ ШИНА ОБМЕНА С 1C:ERP УП 2.5 / SAP
+						<div class="mb-3 font-mono-tech text-xs font-bold text-[var(--text-primary)] uppercase">
+							Мониторинг остаточного ресурса узлов (RUL &amp; MTBF)
+						</div>
+						<div class="space-y-2.5 max-h-[460px] overflow-y-auto">
+							{#each snap.machines as m (m.id)}
+								<div class="border border-[var(--border-hairline)] bg-[var(--bg-primary)] p-3 font-mono-tech text-xs">
+									<div class="flex items-center justify-between">
+										<span class="font-bold text-[var(--text-primary)]">{m.id} — {m.name}</span>
+										<span class={m.healthScore < 80 ? 'text-amber-400 font-bold' : 'text-emerald-400 font-bold'}>
+											Здоровье: {m.healthScore}%
+										</span>
+									</div>
+									<div class="mt-1.5 flex flex-wrap justify-between text-[11px] text-[var(--text-secondary)]">
+										<span>Прогноз RUL: <b>{m.rulHours} ч</b></span>
+										<span>MTBF: <b>{m.mtbfHours} ч</b></span>
+										<span>MTTR: <b>{m.mttrMin} мин</b></span>
+										<span>Износ: <b>{m.toolWearPct}%</b></span>
+									</div>
+									<div class="mt-2 h-1.5 w-full bg-[var(--border-hairline)]">
+										<div
+											class={`h-full ${m.healthScore < 50 ? 'bg-red-500' : m.healthScore < 88 ? 'bg-amber-400' : 'bg-emerald-500'}`}
+											style="width: {m.healthScore}%;"
+										></div>
+									</div>
 								</div>
-								<h3 class="font-industrial text-lg font-bold text-[var(--text-primary)] uppercase">
-									Журнал синхронизации документов
-								</h3>
+							{/each}
+						</div>
+					</div>
+
+					<!-- Right: CMMS Work Orders & Dispatch -->
+					<div class="space-y-4 lg:col-span-6">
+						<div class="border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 space-y-3">
+							<div class="font-mono-tech text-xs font-bold text-[var(--accent)] uppercase">
+								+ Создать ремонтный наряд службы главного механика (ТОиР)
+							</div>
+							<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+								<select
+									bind:value={cmmsMachineId}
+									class="border border-[var(--border-strong)] bg-[var(--bg-primary)] px-3 py-2 font-mono-tech text-xs"
+								>
+									{#each snap.machines as m (m.id)}
+										<option value={m.id}>{m.id} — {m.name}</option>
+									{/each}
+								</select>
+								<input
+									type="text"
+									bind:value={cmmsSpare}
+									placeholder="Требуемая запчасть со склада"
+									class="border border-[var(--border-strong)] bg-[var(--bg-primary)] px-3 py-2 text-xs"
+								/>
+							</div>
+							<input
+								type="text"
+								bind:value={cmmsTitle}
+								placeholder="Регламентная работа"
+								class="w-full border border-[var(--border-strong)] bg-[var(--bg-primary)] px-3 py-2 text-xs"
+							/>
+							<button
+								type="button"
+								onclick={() =>
+									plantStore.cmmsAction({
+										action: 'CREATE_TICKET',
+										machineId: cmmsMachineId,
+										title: cmmsTitle,
+										sparePart: cmmsSpare
+									})}
+								class="w-full bg-[var(--accent)] py-2.5 font-mono-tech text-xs font-bold text-white uppercase hover:brightness-110"
+							>
+								Зарегистрировать наряд ППР / ТОиР
+							</button>
+						</div>
+
+						<div class="border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4">
+							<div class="mb-3 font-mono-tech text-xs font-bold text-[var(--text-primary)] uppercase">
+								Журнал нарядов ТОиР ({snap.maintenance.length})
+							</div>
+							<div class="space-y-2.5 max-h-[300px] overflow-y-auto">
+								{#each snap.maintenance as tk (tk.id)}
+									<div class="border border-[var(--border-hairline)] bg-[var(--bg-primary)] p-3 font-mono-tech text-xs">
+										<div class="flex flex-wrap items-center justify-between gap-2">
+											<span class="font-bold text-[var(--accent)]">{tk.id} · {tk.machineId} ({tk.type})</span>
+											<span
+												class={`px-2 py-0.5 text-[10px] font-bold ${
+													tk.status === 'COMPLETED'
+														? 'bg-emerald-500/20 text-emerald-300'
+														: tk.status === 'IN_PROGRESS'
+															? 'bg-amber-500/20 text-amber-300'
+															: 'bg-sky-500/20 text-sky-300'
+												}`}
+											>
+												{tk.status}
+											</span>
+										</div>
+										<div class="mt-1 font-sans text-xs font-semibold text-[var(--text-primary)]">{tk.title}</div>
+										<div class="mt-1 text-[11px] text-[var(--text-muted)]">З/Ч: {tk.sparePart} · Исполнитель: {tk.technician}</div>
+
+										{#if tk.status !== 'COMPLETED'}
+											<div class="mt-2.5 flex gap-2">
+												{#if tk.status === 'OPEN'}
+													<button
+														type="button"
+														onclick={() => plantStore.cmmsAction({ action: 'START_REPAIR', ticketId: tk.id })}
+														class="border border-amber-500/60 bg-amber-500/15 px-3 py-1 text-[10px] font-bold text-amber-300 hover:bg-amber-500 hover:text-black"
+													>
+														Вывести в ремонт
+													</button>
+												{/if}
+												<button
+													type="button"
+													onclick={() => plantStore.cmmsAction({ action: 'COMPLETE_REPAIR', ticketId: tk.id })}
+													class="bg-emerald-600 px-3 py-1 text-[10px] font-bold text-white hover:bg-emerald-500"
+												>
+													✓ Завершить ремонт и вернуть в строй
+												</button>
+											</div>
+										{/if}
+									</div>
+								{/each}
+							</div>
+						</div>
+					</div>
+				</div>
+
+			{:else if activeTab === 'erp'}
+				<!-- ===================================================== -->
+				<!-- TAB: PLM/BOM BUILDER, 1C:ERP & GO PROMETHEUS METRICS  -->
+				<!-- ===================================================== -->
+				<div class="grid grid-cols-1 gap-6 xl:grid-cols-12">
+					<!-- Column 1: PLM / BOM Technological Constructor -->
+					<form onsubmit={submitNewBom} class="border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 space-y-3 xl:col-span-4">
+						<div class="font-mono-tech text-[10px] font-bold text-[var(--accent)] uppercase">
+							Конструктор техкарт изделий (PLM / BOM)
+						</div>
+						<p class="text-xs text-[var(--text-secondary)]">
+							Добавьте собственное изделие в каталог завода — оно сразу станет доступно для планирования в APS:
+						</p>
+						<div>
+							<label for="bom-draw" class="font-mono-tech block text-[10px] text-[var(--text-muted)] uppercase">Номер чертежа</label>
+							<input id="bom-draw" type="text" bind:value={bomDrawing} class="mt-1 w-full border border-[var(--border-strong)] bg-[var(--bg-primary)] px-3 py-2 font-mono-tech text-xs" />
+						</div>
+						<div>
+							<label for="bom-name" class="font-mono-tech block text-[10px] text-[var(--text-muted)] uppercase">Наименование детали / узла</label>
+							<input id="bom-name" type="text" bind:value={bomName} class="mt-1 w-full border border-[var(--border-strong)] bg-[var(--bg-primary)] px-3 py-2 text-xs" />
+						</div>
+						<div class="grid grid-cols-2 gap-2">
+							<div>
+								<label for="bom-sku" class="font-mono-tech block text-[10px] text-[var(--text-muted)] uppercase">Сырьё WMS</label>
+								<select id="bom-sku" bind:value={bomSku} class="mt-1 w-full border border-[var(--border-strong)] bg-[var(--bg-primary)] px-2 py-2 font-mono-tech text-xs">
+									<option value="MAT-STEEL-40XH">Сталь 40ХН2МА</option>
+									<option value="MAT-ALU-AK9">Сплав АК9ч</option>
+									<option value="MAT-COPPER-M1">Медь М1Т</option>
+									<option value="MAT-TI-VT6">Титан ВТ6</option>
+								</select>
+							</div>
+							<div>
+								<label for="bom-qty" class="font-mono-tech block text-[10px] text-[var(--text-muted)] uppercase">Норма (кг/шт)</label>
+								<input id="bom-qty" type="number" step="0.2" bind:value={bomRawQty} class="mt-1 w-full border border-[var(--border-strong)] bg-[var(--bg-primary)] px-2.5 py-2 font-mono-tech text-xs" />
+							</div>
+						</div>
+						<div class="grid grid-cols-2 gap-2">
+							<div>
+								<label for="bom-cost" class="font-mono-tech block text-[10px] text-[var(--text-muted)] uppercase">Сырьё ($)</label>
+								<input id="bom-cost" type="number" bind:value={bomCost} class="mt-1 w-full border border-[var(--border-strong)] bg-[var(--bg-primary)] px-2.5 py-2 font-mono-tech text-xs" />
+							</div>
+							<div>
+								<label for="bom-price" class="font-mono-tech block text-[10px] text-[var(--text-muted)] uppercase">Отпускная ($)</label>
+								<input id="bom-price" type="number" bind:value={bomPrice} class="mt-1 w-full border border-[var(--border-strong)] bg-[var(--bg-primary)] px-2.5 py-2 font-mono-tech text-xs" />
+							</div>
+						</div>
+						<button type="submit" class="w-full bg-[var(--accent)] py-2.5 font-mono-tech text-xs font-bold text-white uppercase hover:brightness-110">
+							+ Утвердить техкарту в Go-ядре
+						</button>
+					</form>
+
+					<!-- Column 2: 1C:ERP Sync Log -->
+					<div class="border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 xl:col-span-4">
+						<div class="mb-3 flex items-center justify-between border-b border-[var(--border-hairline)] pb-3">
+							<div class="font-mono-tech text-xs font-bold text-[var(--text-primary)] uppercase">
+								Обмен с 1C:ERP УП 2.5
 							</div>
 							<button
 								type="button"
 								onclick={() => plantStore.syncErp()}
-								class="bg-[var(--accent)] px-3.5 py-2 font-mono-tech text-xs font-bold text-white uppercase hover:brightness-110"
+								class="bg-sky-600 px-3 py-1.5 font-mono-tech text-[11px] font-bold text-white uppercase hover:bg-sky-500"
 							>
-								⇄ Синхронизировать с 1C
+								⇄ Сверка 1C
 							</button>
 						</div>
-
-						<div class="space-y-2.5 max-h-[360px] overflow-y-auto">
+						<div class="space-y-2 max-h-[340px] overflow-y-auto">
 							{#each snap.erpSyncLog as rec (rec.id)}
-								<div class="border border-[var(--border-hairline)] bg-[var(--bg-primary)] p-3 font-mono-tech text-xs">
-									<div class="flex items-center justify-between">
+								<div class="border border-[var(--border-hairline)] bg-[var(--bg-primary)] p-2.5 font-mono-tech text-xs">
+									<div class="flex justify-between">
 										<span class="font-bold text-sky-400">{rec.direction}</span>
-										<span class="text-[10px] text-emerald-400">{rec.status} · {rec.latencyMs} мс</span>
+										<span class="text-[10px] text-emerald-400">{rec.latencyMs} мс</span>
 									</div>
 									<div class="mt-1 font-bold text-[var(--text-primary)]">{rec.docType} № {rec.docNumber}</div>
 									<div class="mt-0.5 text-[11px] text-[var(--text-secondary)]">{rec.summary}</div>
@@ -1320,42 +1912,28 @@
 						</div>
 					</div>
 
-					<!-- Native Go Backend Runtime Telemetry & Live JSON API Tester -->
-					<div class="border border-[var(--border-hairline)] bg-[#090d12] p-4 text-white lg:col-span-6">
-						<div class="border-b border-white/10 pb-3">
-							<div class="font-mono-tech text-[10px] font-bold text-emerald-400 uppercase">
-								НАТИВНЫЙ СЕРВЕР НА GO ({snap.runtime.engineName})
-							</div>
-							<p class="mt-1 text-xs text-white/65">
-								Никаких «муляжей»: перед вами живые метрики скомпилированного Go-бинарника <code class="text-sky-300">promsysd</code>. Нажмите на любой REST эндпоинт для проверки ответа:
-							</p>
+					<!-- Column 3: Go Native Runtime + Prometheus Metrics -->
+					<div class="border border-[var(--border-hairline)] bg-[#090d12] p-4 text-white xl:col-span-4">
+						<div class="font-mono-tech text-[10px] font-bold text-emerald-400 uppercase">
+							МОНИТОР СЕРВЕРА GO &amp; PROMETHEUS METRICS
 						</div>
-
-						<div class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 font-mono-tech text-xs">
-							<div class="border border-white/10 bg-white/[0.03] p-2.5">
-								<div class="text-[9px] text-white/45">ВЕРСИЯ GO</div>
+						<div class="mt-3 grid grid-cols-2 gap-2 font-mono-tech text-xs">
+							<div class="border border-white/10 bg-white/[0.03] p-2">
+								<div class="text-[9px] text-white/45">GO TOOLCHAIN</div>
 								<div class="mt-0.5 font-bold text-emerald-400">{snap.runtime.goVersion}</div>
 							</div>
-							<div class="border border-white/10 bg-white/[0.03] p-2.5">
-								<div class="text-[9px] text-white/45">ГОРУТИНЫ / ARCH</div>
-								<div class="mt-0.5 font-bold text-white">{snap.runtime.goroutines} · {snap.runtime.arch}</div>
-							</div>
-							<div class="border border-white/10 bg-white/[0.03] p-2.5">
-								<div class="text-[9px] text-white/45">ПАМЯТЬ HEAP</div>
-								<div class="mt-0.5 font-bold text-sky-400">{snap.runtime.heapAllocMb} МБ</div>
-							</div>
-							<div class="border border-white/10 bg-white/[0.03] p-2.5">
-								<div class="text-[9px] text-white/45">ТАКТЫ SCADA / API</div>
-								<div class="mt-0.5 font-bold text-amber-300">{snap.runtime.simulationTicks} / {snap.runtime.totalApiCalls}</div>
+							<div class="border border-white/10 bg-white/[0.03] p-2">
+								<div class="text-[9px] text-white/45">RAM / ГОРУТИНЫ</div>
+								<div class="mt-0.5 font-bold">{snap.runtime.heapAllocMb} МБ · {snap.runtime.goroutines}</div>
 							</div>
 						</div>
 
-						<div class="mt-3 flex flex-wrap gap-1.5 font-mono-tech text-[11px]">
-							{#each ['/api/v1/health', '/api/v1/traceability?id=ORD-2401', '/api/v1/state'] as ep (ep)}
+						<div class="mt-3 flex flex-wrap gap-1.5 font-mono-tech text-[10px]">
+							{#each ['/api/v1/metrics', '/api/v1/health', '/api/v1/traceability?id=ORD-2401'] as ep (ep)}
 								<button
 									type="button"
 									onclick={() => inspectApiEndpoint(ep)}
-									class="border border-white/20 bg-white/5 px-2.5 py-1.5 text-sky-300 hover:border-sky-400 hover:bg-sky-500/15"
+									class="border border-white/20 bg-white/5 px-2 py-1 text-sky-300 hover:border-sky-400"
 								>
 									GET {ep}
 								</button>
@@ -1363,10 +1941,10 @@
 						</div>
 
 						{#if rawApiOutput}
-							<pre class="mt-3 max-h-52 overflow-auto border border-white/10 bg-black/70 p-3 font-mono-tech text-[11px] text-emerald-300">{rawApiOutput}</pre>
+							<pre class="mt-3 max-h-56 overflow-auto border border-white/10 bg-black/70 p-2.5 font-mono-tech text-[10px] text-emerald-300">{rawApiOutput}</pre>
 						{:else}
 							<div class="mt-3 border border-white/10 bg-black/40 p-3 font-mono-tech text-[11px] text-white/50">
-								Нажмите любую кнопку <code class="text-sky-300">GET /api/v1/...</code> выше, чтобы посмотреть живой JSON-ответ от Go-бэкенда ({rawApiEndpoint}).
+								Нажмите <code class="text-sky-300">GET /api/v1/metrics</code> для просмотра живых метрик Prometheus или проверки JSON-ответов ядра ({rawApiEndpoint}).
 							</div>
 						{/if}
 					</div>
@@ -1377,8 +1955,8 @@
 		<!-- Live Unified ISA-95 Event Log Stream Footer -->
 		<div class="mt-4 border border-[var(--border-hairline)] bg-[#090c10] p-3.5 font-mono-tech text-xs text-[#f4f2ec]">
 			<div class="mb-2 flex items-center justify-between border-b border-white/10 pb-2 text-[10px] text-white/50 uppercase">
-				<span>ЕДИНАЯ ШИНА СОБЫТИЙ ПРЕДПРИЯТИЯ (ISA-95 REAL-TIME STREAM)</span>
-				<span class="text-emerald-400">● СЕРВЕРНОЕ ВРЕМЯ: {snap.serverTime}</span>
+				<span>ЖУРНАЛ СОБЫТИЙ ПРОМЫШЛЕННОЙ ШИНЫ (ISA-95 AUDIT STREAM · WAL PERSISTED)</span>
+				<span class="text-emerald-400">● ВРЕМЯ СЕРВЕРА: {snap.serverTime}</span>
 			</div>
 			<div class="grid grid-cols-1 gap-1.5 max-h-28 overflow-y-auto md:grid-cols-2">
 				{#each snap.eventLogs.slice(0, 8) as ev (ev.id)}
@@ -1404,3 +1982,45 @@
 		</div>
 	</div>
 </section>
+
+<!-- Command Palette Modal (Ctrl+K) -->
+{#if commandPaletteOpen}
+	<div class="fixed inset-0 z-[165] flex items-start justify-center bg-black/70 pt-20 p-4 backdrop-blur-xs">
+		<div class="w-full max-w-xl border border-[var(--border-strong)] bg-[var(--bg-primary)] shadow-2xl">
+			<div class="flex items-center border-b border-[var(--border-hairline)] px-4 py-3">
+				<span class="mr-3 text-[var(--accent)]">🔍</span>
+				<input
+					type="text"
+					bind:value={commandQuery}
+					placeholder="Введите код станка (CNC-01), заказа (ORD-2401) или изделия..."
+					class="w-full bg-transparent font-mono-tech text-xs text-[var(--text-primary)] focus:outline-none"
+				/>
+				<button
+					type="button"
+					onclick={() => (commandPaletteOpen = false)}
+					class="font-mono-tech text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+				>
+					ESC
+				</button>
+			</div>
+			<div class="divide-y divide-[var(--border-hairline)] max-h-80 overflow-y-auto">
+				{#each quickSearchItems as item (item.label)}
+					<button
+						type="button"
+						onclick={item.act}
+						class="flex w-full items-center justify-between px-4 py-3 text-left transition-colors hover:bg-[var(--bg-elevated)]"
+					>
+						<span class="font-mono-tech text-xs font-bold text-[var(--text-primary)]">{item.label}</span>
+						<span class="font-mono-tech text-[11px] text-[var(--text-muted)]">{item.sub}</span>
+					</button>
+				{/each}
+			</div>
+		</div>
+	</div>
+{/if}
+
+<PrintablePassportModal
+	passport={plantStore.passport}
+	open={printModalOpen}
+	onclose={() => (printModalOpen = false)}
+/>

@@ -1,10 +1,9 @@
 <script lang="ts">
 	import { browser } from '$app/env';
 	import { onMount, onDestroy } from 'svelte';
-	import { CAMERA_PRESETS, FactorySceneManager } from '#lib/three/factoryScene.ts';
+	import { CAMERA_PRESETS } from '#lib/three/factoryPresets.ts';
 	import { factory3d } from '#lib/stores/factory3d.svelte.ts';
 	import { plantStore } from '#lib/stores/plant.svelte.ts';
-	import { systemState } from '#lib/stores/system.svelte.ts';
 
 	interface Props {
 		embedded?: boolean;
@@ -15,16 +14,29 @@
 	let containerEl = $state<HTMLDivElement | null>(null);
 	let canvasEl = $state<HTMLCanvasElement | null>(null);
 	let inspectorOpen = $state(true);
+	let engineReady = $state(false);
 
 	onMount(() => {
 		if (!browser || !containerEl || !canvasEl) return;
-		const mgr = new FactorySceneManager(containerEl, canvasEl);
-		mgr.onMachineSelect = (id) => {
-			plantStore.selectedMachineId = id;
-			inspectorOpen = true;
+		let disposed = false;
+
+		void import('#lib/three/factoryScene.ts').then(({ FactorySceneManager }) => {
+			if (disposed || !containerEl || !canvasEl) return;
+			const mgr = new FactorySceneManager(containerEl, canvasEl);
+			mgr.onMachineSelect = (id) => {
+				plantStore.selectedMachineId = id;
+				inspectorOpen = true;
+			};
+			factory3d.setManager(mgr);
+			mgr.syncFromPlant(plantStore.snapshot.machines, plantStore.snapshot.agvs);
+			engineReady = true;
+		});
+
+		return () => {
+			disposed = true;
+			factory3d.manager?.dispose();
+			factory3d.setManager(null);
 		};
-		factory3d.setManager(mgr);
-		mgr.syncFromPlant(plantStore.snapshot.machines, plantStore.snapshot.agvs);
 	});
 
 	onDestroy(() => {
@@ -32,7 +44,6 @@
 		factory3d.setManager(null);
 	});
 
-	// Live sync Go backend state -> 3D Digital Twin beacons, sparks, and thermal heatmap
 	$effect(() => {
 		const machines = plantStore.snapshot.machines;
 		const agvs = plantStore.snapshot.agvs;
@@ -56,14 +67,14 @@
 				<div>
 					<div class="font-mono-tech flex items-center gap-2.5 text-xs tracking-[0.14em] text-[var(--accent)] uppercase">
 						<span class="signal-pulse inline-block h-2 w-2 rounded-full bg-[var(--accent)]"></span>
-						<span>3D ЦИФРОВОЙ ДВОЙНИК ЦЕХА · СИНХРОНИЗАЦИЯ С GO SCADA В РЕАЛЬНОМ ВРЕМЕНИ</span>
+						<span>3D-ЦЕХ · ЦИФРОВОЙ ДВОЙНИК ПРОИЗВОДСТВА С ЖИВОЙ ШИНОЙ GO SCADA</span>
 					</div>
 					<h2 class="font-industrial mt-2.5 text-3xl font-extrabold tracking-tight text-[var(--text-primary)] uppercase sm:text-5xl">
-						РЕАЛЬНЫЙ ПРОМЫШЛЕННЫЙ ЦЕХ В 3D
+						ИНЖЕНЕРНЫЙ 3D ЦИФРОВОЙ ДВОЙНИК ЦЕХА
 					</h2>
 				</div>
 				<p class="max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">
-					Интерактивная инженерная модель производственного корпуса: станки ЧПУ 5-Axis, сварочные роботы KUKA, прессовая линия, мостовой кран 25Т, высотный автосклад WMS и тележки AGV. Кликните на любой станок прямо в 3D-сцене — управляйте им через живой Go-сервер.
+					Интерактивная модель корпуса: 5-осевые станки ЧПУ, сварочные роботы KUKA, оптоволоконный лазер TRUMPF, мостовой кран 25Т с заготовкой, высотный склад AS/RS, роботы AGV и погрузочный док с еврофурой. Наведите и кликните на любой станок в 3D — управляйте им напрямую.
 				</p>
 			</div>
 		{/if}
@@ -95,9 +106,9 @@
 			</div>
 
 			<div class="font-mono-tech hidden items-center gap-2 text-[11px] text-[var(--text-muted)] xl:flex">
-				<span>ЛКМ: вращение 360°</span>
+				<span>Клик по станку: фокус + ПЛК</span>
 				<span>·</span>
-				<span>ПКМ: панорама</span>
+				<span>ЛКМ: вращение</span>
 				<span>·</span>
 				<span>Колесо: зум</span>
 			</div>
@@ -106,29 +117,34 @@
 		<!-- Main 3D WebGL Digital Twin Stage -->
 		<div
 			bind:this={containerEl}
-			data-lenis-prevent
 			class={`relative w-full overflow-hidden border border-[var(--border-strong)] bg-[#090c10] shadow-2xl select-none ${
-				embedded ? 'h-[540px] sm:h-[620px]' : 'h-[560px] sm:h-[680px]'
+				embedded ? 'h-[540px] sm:h-[640px]' : 'h-[560px] sm:h-[680px]'
 			}`}
 		>
-			<canvas bind:this={canvasEl} class="block h-full w-full cursor-grab active:cursor-grabbing"></canvas>
+			<canvas bind:this={canvasEl} class="block h-full w-full"></canvas>
+
+			{#if !engineReady}
+				<div class="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-[#090c10]/80 font-mono-tech text-xs text-sky-400">
+					Инициализация WebGL 3D-цеха и промышленных моделей GLB...
+				</div>
+			{/if}
 
 			<!-- Top Live Plant Telemetry Bar inside Viewport -->
 			<div class="pointer-events-none absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 font-mono-tech text-[11px]">
 				<div class="flex flex-wrap items-center gap-3 border border-white/12 bg-[#090c10]/88 px-3.5 py-2 text-[#f4f2ec] backdrop-blur-md">
 					<span class="flex items-center gap-2 font-bold text-emerald-400">
 						<span class="h-2 w-2 rounded-full bg-emerald-400 animate-pulse"></span>
-						<span>GO ENGINE LIVE</span>
+						<span>GO ENGINE v2.4</span>
 					</span>
 					<span class="text-white/25">|</span>
 					<span>OEE: <strong class="text-sky-400">{plantStore.snapshot.kpis.plantOee}%</strong></span>
 					<span class="hidden sm:inline">В РАБОТЕ: <strong class="text-white">{plantStore.snapshot.kpis.machinesRunning}/{plantStore.snapshot.kpis.machinesTotal}</strong></span>
 					{#if plantStore.snapshot.kpis.machinesFault > 0}
-						<span class="bg-red-500/25 border border-red-500 px-2 py-0.5 font-bold text-red-300 animate-pulse">
+						<span class="border border-red-500 bg-red-500/25 px-2 py-0.5 font-bold text-red-300 animate-pulse">
 							АВАРИЯ: {plantStore.snapshot.kpis.machinesFault} СТ.
 						</span>
 					{/if}
-					<span class="hidden md:inline text-white/60">МОЩНОСТЬ: <strong class="text-amber-300">{plantStore.snapshot.kpis.totalPowerKw} кВт</strong></span>
+					<span class="hidden md:inline text-white/60">НАГРУЗКА: <strong class="text-amber-300">{plantStore.snapshot.energy.currentLoadKw} кВт</strong></span>
 				</div>
 
 				<div class="pointer-events-auto flex items-center gap-1.5 border border-white/12 bg-[#090c10]/88 p-1 backdrop-blur-md">
@@ -168,7 +184,7 @@
 				</div>
 			</div>
 
-			<!-- Floating 3D Machine Status Pins synced to real Go Machines -->
+			<!-- Floating 3D Machine Status Pins -->
 			{#if factory3d.showPins}
 				<div class="pointer-events-none absolute inset-0 z-10">
 					{#each plantStore.snapshot.machines as m (m.id)}
@@ -188,7 +204,7 @@
 										? 'border-red-500 bg-red-950/95 text-red-200 animate-bounce'
 										: isSelected
 											? 'border-[var(--accent)] bg-[var(--accent)] text-white scale-105'
-											: m.status === 'SETUP'
+											: m.status === 'SETUP' || m.status === 'MAINTENANCE'
 												? 'border-amber-400/70 bg-[#090c10]/90 text-amber-200'
 												: 'border-white/20 bg-[#090c10]/85 text-white/90 hover:border-sky-400'
 								}`}
@@ -197,7 +213,7 @@
 									class={`h-1.5 w-1.5 rounded-full ${
 										m.status === 'FAULT'
 											? 'bg-red-400'
-											: m.status === 'SETUP'
+											: m.status === 'SETUP' || m.status === 'MAINTENANCE'
 												? 'bg-amber-400'
 												: 'bg-emerald-400'
 									}`}
@@ -213,8 +229,7 @@
 			<!-- Right Live Machine Telemetry & Control Inspector -->
 			{#if selectedMachine && inspectorOpen}
 				<aside
-					data-lenis-prevent
-					class="pointer-events-auto absolute top-16 right-3 bottom-16 z-20 flex w-[92%] max-w-[350px] flex-col justify-between overflow-y-auto border border-white/16 bg-[#0b0f16]/94 p-4 text-[#f4f2ec] shadow-2xl backdrop-blur-xl"
+					class="pointer-events-auto absolute top-16 right-3 bottom-16 z-20 flex w-[92%] max-w-[355px] flex-col justify-between overflow-y-auto border border-white/16 bg-[#0b0f16]/94 p-4 text-[#f4f2ec] shadow-2xl backdrop-blur-xl"
 				>
 					<div>
 						<div class="flex items-start justify-between gap-2 border-b border-white/10 pb-3">
@@ -224,16 +239,18 @@
 										class={`px-1.5 py-0.5 font-bold ${
 											selectedMachine.status === 'FAULT'
 												? 'bg-red-500 text-white'
-												: selectedMachine.status === 'SETUP'
+												: selectedMachine.status === 'SETUP' || selectedMachine.status === 'MAINTENANCE'
 													? 'bg-amber-400 text-black'
 													: 'bg-emerald-500 text-black'
 										}`}
 									>
 										{selectedMachine.status === 'FAULT'
 											? 'АВАРИЯ ПЛК'
-											: selectedMachine.status === 'SETUP'
-												? 'НАЛАДКА'
-												: 'В РАБОТЕ'}
+											: selectedMachine.status === 'MAINTENANCE'
+												? 'РЕМОНТ ТОиР'
+												: selectedMachine.status === 'SETUP'
+													? 'НАЛАДКА'
+													: 'В РАБОТЕ'}
 									</span>
 									<span class="text-white/55">{selectedMachine.id} · {selectedMachine.ipAddress}</span>
 								</div>
@@ -261,7 +278,6 @@
 							</div>
 						{/if}
 
-						<!-- Live Telemetry Grid from Go SCADA -->
 						<div class="mt-3 grid grid-cols-2 gap-1.5 font-mono-tech text-[11px]">
 							<div class="border border-white/10 bg-white/[0.03] p-2">
 								<div class="text-[9px] text-white/45 uppercase">Шпиндель / Привод</div>
@@ -284,30 +300,28 @@
 								</div>
 							</div>
 							<div class="border border-white/10 bg-white/[0.03] p-2">
-								<div class="text-[9px] text-white/45 uppercase">Износ / OEE</div>
+								<div class="text-[9px] text-white/45 uppercase">Ресурс RUL / OEE</div>
 								<div class="mt-0.5 font-bold text-emerald-400">
-									{selectedMachine.toolWearPct}% · OEE {selectedMachine.oee}%
+									{selectedMachine.rulHours}ч · OEE {selectedMachine.oee}%
 								</div>
 							</div>
 						</div>
 
-						<!-- Active Order & Operator on this Machine -->
 						<div class="mt-3 border border-white/10 bg-white/[0.02] p-2.5 font-mono-tech text-[11px]">
 							<div class="flex items-center justify-between text-[10px] text-white/50 uppercase">
-								<span>Текущее задание MES</span>
+								<span>Текущий заказ</span>
 								<span class="text-[var(--accent)] font-bold">{selectedMachine.currentOrderId} · Оп.{selectedMachine.currentOpCode}</span>
 							</div>
 							<div class="mt-1 font-sans text-xs font-semibold text-white">
 								{selectedMachine.currentProduct}
 							</div>
 							<div class="mt-1 flex items-center justify-between text-[10px] text-white/60">
-								<span>Оператор: {selectedMachine.operatorName}</span>
-								<span>Смена: {selectedMachine.partsShift} шт</span>
+								<span>{selectedMachine.operatorName}</span>
+								<span>Энергия: {selectedMachine.energyKwhShift} кВт·ч</span>
 							</div>
 						</div>
 					</div>
 
-					<!-- Direct Live Go Backend Controls right from the 3D Twin! -->
 					<div class="mt-3 space-y-1.5 border-t border-white/10 pt-3 font-mono-tech text-[11px]">
 						<div class="text-[9px] tracking-wider text-white/45 uppercase">
 							Живое управление через Go-сервер:
@@ -402,7 +416,7 @@
 						onclick={() => (factory3d.showPins = !factory3d.showPins)}
 						class="hidden sm:inline-block border border-white/15 bg-[#090c10]/85 px-3 py-1.5 text-white/75 backdrop-blur-md hover:text-white"
 					>
-						{factory3d.showPins ? 'Метки станков: ВКЛ' : 'Метки станков: ВЫКЛ'}
+						{factory3d.showPins ? 'Метки: ВКЛ' : 'Метки: ВЫКЛ'}
 					</button>
 					<button
 						type="button"

@@ -2,82 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { AGVUnit, Machine } from '#lib/stores/plant.svelte.ts';
-
-export type ViewShaderMode = 'pbr' | 'heatmap' | 'wireframe';
-
-export interface CameraPreset {
-	id: string;
-	num: string;
-	title: string;
-	subtitle: string;
-	camPos: [number, number, number];
-	target: [number, number, number];
-	machineId?: string;
-}
-
-export const CAMERA_PRESETS: CameraPreset[] = [
-	{
-		id: 'overview',
-		num: '00',
-		title: 'Общий вид цеха',
-		subtitle: 'Панорама пролётов А–Г, мостового крана и потоков AGV',
-		camPos: [21.5, 14.2, 19.5],
-		target: [0.5, 1.4, 0.0]
-	},
-	{
-		id: 'cnc-5ax',
-		num: '01',
-		title: 'Линия ЧПУ 5-Axis',
-		subtitle: 'DMG MORI, MAZAK и FANUC в единой шине OPC-UA',
-		camPos: [-3.5, 5.2, 6.2],
-		target: [-2.6, 1.3, -3.2],
-		machineId: 'CNC-01'
-	},
-	{
-		id: 'robot-weld',
-		num: '02',
-		title: 'Роботизированная сварка KUKA',
-		subtitle: 'Ячейка автоматической сварки и сборки с защитным контуром',
-		camPos: [11.8, 5.6, 6.6],
-		target: [5.4, 1.5, -0.4],
-		machineId: 'WELD-01'
-	},
-	{
-		id: 'stamping',
-		num: '03',
-		title: 'Лазерный раскрой и прессы',
-		subtitle: 'TRUMPF Fiber & штамповочный конвейер SCHULER 400T',
-		camPos: [-14.2, 5.8, 7.8],
-		target: [-9.2, 1.3, 0.2],
-		machineId: 'LASER-01'
-	},
-	{
-		id: 'qms-cmm',
-		num: '04',
-		title: 'Чистая зона ОТК / КИМ ZEISS',
-		subtitle: 'Термоконстантный бокс 3D-контроля геометрии деталей',
-		camPos: [6.8, 4.6, 10.2],
-		target: [1.8, 1.2, 3.6],
-		machineId: 'CMM-01'
-	},
-	{
-		id: 'wms-asrs',
-		num: '05',
-		title: 'Высотный склад WMS AS/RS',
-		subtitle: '5-ярусный автоматический склад с краном-штабелёром',
-		camPos: [17.8, 7.2, 8.8],
-		target: [10.6, 2.8, -1.8],
-		machineId: 'ASRS-01'
-	}
-];
-
-export interface SceneTelemetry {
-	camAzimuth: number;
-	camElev: number;
-	fps: number;
-	loadedGlbs: number;
-	mode: ViewShaderMode;
-}
+import type { CameraPreset, SceneTelemetry, ViewShaderMode } from './factoryPresets.ts';
 
 interface MachineRig {
 	id: string;
@@ -114,8 +39,12 @@ export class FactorySceneManager {
 	private roofGroup = new THREE.Group();
 	private craneBridge = new THREE.Group();
 	private craneTrolley = new THREE.Group();
+	private craneLoadPendulum = new THREE.Group();
 	private stackerCarriage = new THREE.Group();
 	private cmmBridge = new THREE.Group();
+	private laserNozzle = new THREE.Group();
+	private laserPointLight?: THREE.PointLight;
+	private dockTruck = new THREE.Group();
 	private conveyorWorkpieces: { mesh: THREE.Mesh; offset: number }[] = [];
 	private sparkSystem?: THREE.Points;
 	private sparkVelocities: Float32Array = new Float32Array(0);
@@ -128,15 +57,9 @@ export class FactorySceneManager {
 
 	private raycaster = new THREE.Raycaster();
 	private pointerDownPos = { x: 0, y: 0 };
+	private hoveredMachineId: string | null = null;
 
-	private camAnim: {
-		active: boolean;
-		fromPos: THREE.Vector3;
-		toPos: THREE.Vector3;
-		fromTarget: THREE.Vector3;
-		toTarget: THREE.Vector3;
-		t: number;
-	} = {
+	private camAnim = {
 		active: false,
 		fromPos: new THREE.Vector3(),
 		toPos: new THREE.Vector3(),
@@ -177,10 +100,10 @@ export class FactorySceneManager {
 
 		this.scene = new THREE.Scene();
 		this.scene.background = new THREE.Color(0x090c10);
-		this.scene.fog = new THREE.FogExp2(0x090c10, 0.0155);
+		this.scene.fog = new THREE.FogExp2(0x090c10, 0.014);
 
-		this.camera = new THREE.PerspectiveCamera(36, width / height, 0.2, 140);
-		this.camera.position.set(21.5, 14.2, 19.5);
+		this.camera = new THREE.PerspectiveCamera(35, width / height, 0.2, 150);
+		this.camera.position.set(22.5, 14.6, 20.5);
 
 		this.renderer = new THREE.WebGLRenderer({
 			canvas: this.canvas,
@@ -190,7 +113,7 @@ export class FactorySceneManager {
 		this.renderer.setSize(width, height);
 		this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 		this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-		this.renderer.toneMappingExposure = 1.16;
+		this.renderer.toneMappingExposure = 1.18;
 		this.renderer.shadowMap.enabled = true;
 		this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -205,9 +128,9 @@ export class FactorySceneManager {
 		this.controls.enableDamping = true;
 		this.controls.dampingFactor = 0.065;
 		this.controls.minDistance = 5.5;
-		this.controls.maxDistance = 42.0;
+		this.controls.maxDistance = 44.0;
 		this.controls.maxPolarAngle = Math.PI / 2 - 0.04;
-		this.controls.target.set(0.5, 1.4, 0);
+		this.controls.target.set(1.0, 1.4, 0.2);
 		this.controls.update();
 
 		this.buildEnvironmentReflections();
@@ -220,22 +143,23 @@ export class FactorySceneManager {
 		this.buildMezzanineControlRoom();
 		this.buildMachineWorkcells();
 		this.buildHighBayASRS();
+		this.buildLogisticsDockAndSemiTruck();
 		this.buildCleanroomCMM();
+		this.buildOverheadZoneSigns();
 		this.buildAGVFleet();
 		this.buildWeldingSparkSystem();
 		void this.loadRealGLBModels();
 
-		// Roof cutaway starts elevated so interior shopfloor is immediately clear & unobstructed
 		this.roofGroup.position.y = this.roofTargetY;
 
 		this.canvas.addEventListener('pointerdown', this.handlePointerDown);
+		this.canvas.addEventListener('pointermove', this.handlePointerMove);
 		this.canvas.addEventListener('pointerup', this.handlePointerUp);
 		window.addEventListener('resize', this.onResize);
 
 		this.animate();
 	}
 
-	// Procedural high-bay LED industrial reflection environment so steel & glass look authentic
 	private buildEnvironmentReflections(): void {
 		const pmrem = new THREE.PMREMGenerator(this.renderer);
 		const envScene = new THREE.Scene();
@@ -266,7 +190,7 @@ export class FactorySceneManager {
 	}
 
 	private setupIndustrialLighting(): void {
-		const hemi = new THREE.HemisphereLight(0xdbeafe, 0x111827, 0.85);
+		const hemi = new THREE.HemisphereLight(0xdbeafe, 0x111827, 0.88);
 		this.scene.add(hemi);
 
 		const keyLight = new THREE.DirectionalLight(0xf8fafc, 2.15);
@@ -274,11 +198,11 @@ export class FactorySceneManager {
 		keyLight.castShadow = true;
 		keyLight.shadow.mapSize.set(2048, 2048);
 		keyLight.shadow.camera.near = 4;
-		keyLight.shadow.camera.far = 68;
-		keyLight.shadow.camera.left = -19;
-		keyLight.shadow.camera.right = 19;
-		keyLight.shadow.camera.top = 15;
-		keyLight.shadow.camera.bottom = -15;
+		keyLight.shadow.camera.far = 72;
+		keyLight.shadow.camera.left = -21;
+		keyLight.shadow.camera.right = 23;
+		keyLight.shadow.camera.top = 16;
+		keyLight.shadow.camera.bottom = -16;
 		keyLight.shadow.bias = -0.0004;
 		this.scene.add(keyLight);
 
@@ -286,7 +210,7 @@ export class FactorySceneManager {
 		rimLight.position.set(-20, 14, -14);
 		this.scene.add(rimLight);
 
-		const warmAccent = new THREE.DirectionalLight(0xf97316, 0.42);
+		const warmAccent = new THREE.DirectionalLight(0xf97316, 0.44);
 		warmAccent.position.set(14, 9, -12);
 		this.scene.add(warmAccent);
 	}
@@ -297,19 +221,16 @@ export class FactorySceneManager {
 		c.height = 1024;
 		const ctx = c.getContext('2d')!;
 
-		// Dark industrial quartz-epoxy concrete base
 		ctx.fillStyle = '#161b22';
 		ctx.fillRect(0, 0, 1024, 1024);
 
-		// Subtle aggregate speckle
-		for (let i = 0; i < 3500; i++) {
+		for (let i = 0; i < 3600; i++) {
 			const x = (i * 73) % 1024;
 			const y = (i * 137) % 1024;
-			ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.022)' : 'rgba(0,0,0,0.08)';
+			ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.024)' : 'rgba(0,0,0,0.08)';
 			ctx.fillRect(x, y, 2, 2);
 		}
 
-		// Concrete expansion joint grid
 		ctx.strokeStyle = 'rgba(255, 255, 255, 0.055)';
 		ctx.lineWidth = 2;
 		for (let g = 0; g <= 1024; g += 64) {
@@ -323,29 +244,27 @@ export class FactorySceneManager {
 			ctx.stroke();
 		}
 
-		// Central main AGV logistics corridor safety yellow lines
+		// Central AGV corridor
 		ctx.strokeStyle = '#eab308';
 		ctx.lineWidth = 4;
-		ctx.strokeRect(86, 442, 852, 140);
+		ctx.strokeRect(80, 442, 864, 140);
 
 		ctx.setLineDash([18, 14]);
-		ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+		ctx.strokeStyle = 'rgba(56, 189, 248, 0.6)';
 		ctx.lineWidth = 3;
 		ctx.beginPath();
-		ctx.moveTo(100, 512);
-		ctx.lineTo(924, 512);
+		ctx.moveTo(96, 512);
+		ctx.lineTo(930, 512);
 		ctx.stroke();
 		ctx.setLineDash([]);
 
-		// Machine bay perimeter hazard boxes (North & South bays)
 		ctx.strokeStyle = 'rgba(245, 158, 11, 0.5)';
 		ctx.lineWidth = 3;
-		const bayRects = [
-			[140, 180, 560, 210],
-			[140, 634, 560, 210],
-			[730, 210, 200, 590]
-		];
-		for (const [bx, by, bw, bh] of bayRects) {
+		for (const [bx, by, bw, bh] of [
+			[136, 180, 560, 210],
+			[136, 634, 560, 210],
+			[726, 200, 210, 600]
+		]) {
 			ctx.strokeRect(bx, by, bw, bh);
 		}
 
@@ -359,23 +278,33 @@ export class FactorySceneManager {
 		const floorTex = this.createFloorTexture();
 		const floorMat = new THREE.MeshStandardMaterial({
 			map: floorTex,
-			roughness: 0.36,
+			roughness: 0.35,
 			metalness: 0.16
 		});
 
-		const slab = new THREE.Mesh(new THREE.BoxGeometry(30, 0.35, 20), floorMat);
-		slab.position.set(0.6, -0.175, 0);
+		const slab = new THREE.Mesh(new THREE.BoxGeometry(31, 0.35, 20.5), floorMat);
+		slab.position.set(1.0, -0.175, 0);
 		slab.receiveShadow = true;
 		this.rootGroup.add(slab);
 		this.trackMesh(slab);
 
-		// Subtle exterior dark tarmac apron
-		const apronMat = new THREE.MeshStandardMaterial({
-			color: 0x0b0e13,
-			roughness: 0.85,
-			metalness: 0.05
+		// Exterior logistics asphalt lane on East side for Euro semi-truck
+		const roadMat = new THREE.MeshStandardMaterial({
+			color: 0x12161d,
+			roughness: 0.72,
+			metalness: 0.08
 		});
-		const apron = new THREE.Mesh(new THREE.PlaneGeometry(110, 110), apronMat);
+		const dockApron = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.32, 20.5), roadMat);
+		dockApron.position.set(21.2, -0.18, 0);
+		dockApron.receiveShadow = true;
+		this.rootGroup.add(dockApron);
+
+		const apronMat = new THREE.MeshStandardMaterial({
+			color: 0x090c10,
+			roughness: 0.88,
+			metalness: 0.04
+		});
+		const apron = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), apronMat);
 		apron.rotation.x = -Math.PI / 2;
 		apron.position.y = -0.36;
 		this.rootGroup.add(apron);
@@ -403,8 +332,7 @@ export class FactorySceneManager {
 			metalness: 0.88
 		});
 
-		// Structural H-columns along North (-9.4) and South (+9.4) walls
-		const xColumns = [-13.2, -7.8, -2.4, 3.0, 8.4, 13.8];
+		const xColumns = [-13.2, -7.8, -2.4, 3.0, 8.4, 14.2];
 		for (const x of xColumns) {
 			for (const z of [-9.4, 9.4]) {
 				const colGroup = new THREE.Group();
@@ -425,43 +353,36 @@ export class FactorySceneManager {
 			}
 		}
 
-		// Crane runway girders along North & South at y = 6.2m
 		for (const z of [-9.1, 9.1]) {
-			const girder = new THREE.Mesh(new THREE.BoxGeometry(27.6, 0.42, 0.32), steelDark);
-			girder.position.set(0.3, 6.2, z);
+			const girder = new THREE.Mesh(new THREE.BoxGeometry(28.2, 0.42, 0.32), steelDark);
+			girder.position.set(0.6, 6.2, z);
 			girder.castShadow = true;
 			this.rootGroup.add(girder);
 			this.trackMesh(girder);
 		}
 
-		// Overhead compressed air & power busbar trunking along North wall
-		const airPipe = new THREE.Mesh(
-			new THREE.CylinderGeometry(0.09, 0.09, 26.8, 12),
-			pipeBlue
-		);
+		const airPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 27.4, 12), pipeBlue);
 		airPipe.rotation.z = Math.PI / 2;
-		airPipe.position.set(0.3, 5.1, -9.15);
+		airPipe.position.set(0.6, 5.1, -9.15);
 		this.rootGroup.add(airPipe);
 		this.trackMesh(airPipe);
 
-		const powerBus = new THREE.Mesh(new THREE.BoxGeometry(26.8, 0.16, 0.22), busbarCopper);
-		powerBus.position.set(0.3, 4.75, -9.15);
+		const powerBus = new THREE.Mesh(new THREE.BoxGeometry(27.4, 0.16, 0.22), busbarCopper);
+		powerBus.position.set(0.6, 4.75, -9.15);
 		this.rootGroup.add(powerBus);
 		this.trackMesh(powerBus);
 
-		// Rear insulated dark architectural cladding wall (North side only so camera has open cutaway)
 		const wallMat = new THREE.MeshStandardMaterial({
 			color: 0x151b24,
 			roughness: 0.62,
 			metalness: 0.45
 		});
-		const northWall = new THREE.Mesh(new THREE.BoxGeometry(27.8, 7.4, 0.18), wallMat);
-		northWall.position.set(0.3, 3.7, -9.55);
+		const northWall = new THREE.Mesh(new THREE.BoxGeometry(28.4, 7.4, 0.18), wallMat);
+		northWall.position.set(0.6, 3.7, -9.55);
 		northWall.receiveShadow = true;
 		this.rootGroup.add(northWall);
 		this.trackMesh(northWall);
 
-		// Roof truss system (movable via cutaway toggle!)
 		const lampEmissive = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
 		for (const x of xColumns) {
 			const trussChord = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.38, 19.0), steelDark);
@@ -489,6 +410,11 @@ export class FactorySceneManager {
 			roughness: 0.4,
 			metalness: 0.85
 		});
+		const machinedSteel = new THREE.MeshStandardMaterial({
+			color: 0xcbd5e1,
+			roughness: 0.22,
+			metalness: 0.92
+		});
 
 		this.craneBridge.position.set(-1.5, 6.55, 0);
 
@@ -500,7 +426,6 @@ export class FactorySceneManager {
 			this.trackMesh(beam);
 		}
 
-		// End trucks on rails
 		for (const zEnd of [-9.1, 9.1]) {
 			const truck = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.32, 0.5), darkMetal);
 			truck.position.set(0, -0.15, zEnd);
@@ -508,25 +433,169 @@ export class FactorySceneManager {
 			this.trackMesh(truck);
 		}
 
-		// Hoist trolley + cables + load block
 		const trolleyBody = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.34, 1.15), darkMetal);
 		trolleyBody.position.y = 0.25;
 		this.craneTrolley.add(trolleyBody);
 		this.trackMesh(trolleyBody);
 
-		const cable = new THREE.Mesh(
-			new THREE.CylinderGeometry(0.025, 0.025, 2.3, 8),
-			darkMetal
+		// Suspended Load Pendulum (Hoist slings + machined turbine shaft billet)
+		const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 2.2, 8), darkMetal);
+		cable.position.y = -1.1;
+		this.craneLoadPendulum.add(cable);
+
+		const hookBlock = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.32, 0.32), craneYellow);
+		hookBlock.position.y = -2.25;
+		this.craneLoadPendulum.add(hookBlock);
+
+		const billet = new THREE.Mesh(
+			new THREE.CylinderGeometry(0.24, 0.24, 1.45, 20),
+			machinedSteel
 		);
-		cable.position.y = -1.0;
-		this.craneTrolley.add(cable);
+		billet.rotation.z = Math.PI / 2;
+		billet.position.y = -2.65;
+		billet.castShadow = true;
+		this.craneLoadPendulum.add(billet);
 
-		const hookBlock = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.36, 0.32), craneYellow);
-		hookBlock.position.y = -2.2;
-		this.craneTrolley.add(hookBlock);
-
+		this.craneTrolley.add(this.craneLoadPendulum);
 		this.craneBridge.add(this.craneTrolley);
 		this.rootGroup.add(this.craneBridge);
+	}
+
+	private buildOverheadZoneSigns(): void {
+		const makeSign = (label: string, sub: string, pos: [number, number, number]) => {
+			const c = document.createElement('canvas');
+			c.width = 512;
+			c.height = 112;
+			const ctx = c.getContext('2d')!;
+
+			ctx.fillStyle = '#0b0f17';
+			ctx.fillRect(0, 0, 512, 112);
+			ctx.strokeStyle = '#ff3b00';
+			ctx.lineWidth = 6;
+			ctx.strokeRect(3, 3, 506, 106);
+
+			ctx.fillStyle = '#ff3b00';
+			ctx.fillRect(0, 0, 14, 112);
+
+			ctx.fillStyle = '#f8fafc';
+			ctx.font = 'bold 28px Inter, sans-serif';
+			ctx.fillText(label, 30, 50);
+
+			ctx.fillStyle = '#38bdf8';
+			ctx.font = '600 19px monospace';
+			ctx.fillText(sub, 30, 84);
+
+			const tex = new THREE.CanvasTexture(c);
+			tex.colorSpace = THREE.SRGBColorSpace;
+			const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
+			const mesh = new THREE.Mesh(new THREE.PlaneGeometry(3.1, 0.68), mat);
+			mesh.position.set(pos[0], pos[1], pos[2]);
+			this.rootGroup.add(mesh);
+		};
+
+		makeSign('ПРОЛЁТ А · ЧПУ 5-AXIS', 'SIEMENS / MAZAK / FANUC · OPC-UA', [-2.6, 3.85, -3.4]);
+		makeSign('ПРОЛЁТ Б · СВАРКА KUKA', 'LASER & ARC ROBOTIC CELLS', [5.8, 3.85, -2.4]);
+		makeSign('ЛАБОРАТОРИЯ ОТК ZEISS', '3D КИМ · КОНТРОЛЬ Cpk >= 1.67', [1.8, 3.65, 3.8]);
+		makeSign('ВЫСОТНЫЙ СКЛАД WMS', 'AS/RS KARDEX · ДОК ОТГРУЗКИ №1', [11.2, 5.55, -1.2]);
+	}
+
+	private buildLogisticsDockAndSemiTruck(): void {
+		const dockGroup = new THREE.Group();
+		dockGroup.position.set(14.5, 0, 5.2);
+
+		const portalMat = new THREE.MeshStandardMaterial({
+			color: 0x1e2530,
+			roughness: 0.45,
+			metalness: 0.75
+		});
+		const bumperYellow = new THREE.MeshStandardMaterial({
+			color: 0xeab308,
+			roughness: 0.5
+		});
+
+		// Sectional dock shelter frame
+		const archTop = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.6, 3.4), portalMat);
+		archTop.position.set(0, 3.5, 0);
+		const archL = new THREE.Mesh(new THREE.BoxGeometry(0.9, 3.5, 0.35), portalMat);
+		archL.position.set(0, 1.75, -1.55);
+		const archR = new THREE.Mesh(new THREE.BoxGeometry(0.9, 3.5, 0.35), portalMat);
+		archR.position.set(0, 1.75, 1.55);
+		dockGroup.add(archTop, archL, archR);
+		this.trackMesh(archTop);
+
+		// Wheel guide rails on tarmac
+		for (const gz of [-1.35, 1.35]) {
+			const guide = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.14, 0.12), bumperYellow);
+			guide.position.set(2.4, 0.08, gz);
+			dockGroup.add(guide);
+		}
+		this.rootGroup.add(dockGroup);
+
+		// Industrial Metallic Euro Semi-Truck (Graphite Cab + Brushed Steel Trailer)
+		const cabGraphite = new THREE.MeshStandardMaterial({
+			color: 0x27303f,
+			roughness: 0.28,
+			metalness: 0.78
+		});
+		const trailerAlum = new THREE.MeshStandardMaterial({
+			color: 0xdbe2ea,
+			roughness: 0.32,
+			metalness: 0.68
+		});
+		const tireRubber = new THREE.MeshStandardMaterial({
+			color: 0x111317,
+			roughness: 0.85
+		});
+		const brandStripe = new THREE.MeshStandardMaterial({
+			color: 0xff3b00,
+			roughness: 0.35
+		});
+		const headlightMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+
+		// Trailer cargo box (backed toward dock at -X)
+		const trailer = new THREE.Mesh(new THREE.BoxGeometry(5.6, 2.35, 2.15), trailerAlum);
+		trailer.position.set(0, 1.65, 0);
+		trailer.castShadow = true;
+		this.dockTruck.add(trailer);
+		this.trackMesh(trailer);
+
+		const stripe = new THREE.Mesh(new THREE.BoxGeometry(5.64, 0.18, 2.18), brandStripe);
+		stripe.position.set(0, 1.85, 0);
+		this.dockTruck.add(stripe);
+
+		// Tractor Cab (+X facing outward)
+		const cab = new THREE.Mesh(new THREE.BoxGeometry(1.85, 2.15, 2.08), cabGraphite);
+		cab.position.set(3.95, 1.48, 0);
+		cab.castShadow = true;
+		this.dockTruck.add(cab);
+		this.trackMesh(cab);
+
+		const windshield = new THREE.Mesh(
+			new THREE.BoxGeometry(0.08, 0.72, 1.85),
+			new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.1, metalness: 0.85 })
+		);
+		windshield.position.set(4.88, 1.92, 0);
+		this.dockTruck.add(windshield);
+
+		for (const hz of [-0.72, 0.72]) {
+			const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 0.28), headlightMat);
+			lamp.position.set(4.89, 0.82, hz);
+			this.dockTruck.add(lamp);
+		}
+
+		const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.28, 18);
+		for (const wx of [-1.9, -0.9, 2.5, 4.1]) {
+			for (const wz of [-1.02, 1.02]) {
+				const wheel = new THREE.Mesh(wheelGeo, tireRubber);
+				wheel.rotation.x = Math.PI / 2;
+				wheel.position.set(wx, 0.42, wz);
+				wheel.castShadow = true;
+				this.dockTruck.add(wheel);
+			}
+		}
+
+		this.dockTruck.position.set(18.2, 0, 5.2);
+		this.rootGroup.add(this.dockTruck);
 	}
 
 	private buildMezzanineControlRoom(): void {
@@ -547,7 +616,6 @@ export class FactorySceneManager {
 		});
 		const screenGlow = new THREE.MeshBasicMaterial({ color: 0x0ea5e9 });
 
-		// Support pillars
 		for (const [px, pz] of [
 			[-1.6, -1.5],
 			[1.6, -1.5],
@@ -560,7 +628,6 @@ export class FactorySceneManager {
 			this.trackMesh(p);
 		}
 
-		// Mezzanine deck + dispatch cabin
 		const deck = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.24, 3.6), steel);
 		deck.position.y = 3.2;
 		group.add(deck);
@@ -579,7 +646,6 @@ export class FactorySceneManager {
 		sideWindow.position.set(1.85, 4.25, 0);
 		group.add(sideWindow);
 
-		// SCADA video wall inside control room
 		for (let s = -1; s <= 1; s++) {
 			const mon = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.52, 0.05), screenGlow);
 			mon.position.set(s * 0.96, 4.35, -1.55);
@@ -598,7 +664,6 @@ export class FactorySceneManager {
 		const root = new THREE.Group();
 		root.position.set(pos[0], pos[1], pos[2]);
 
-		// Subtle bay pad + glowing status perimeter border
 		const padMat = new THREE.MeshStandardMaterial({
 			color: 0x1e242d,
 			roughness: 0.55,
@@ -619,7 +684,7 @@ export class FactorySceneManager {
 		const ring = new THREE.Mesh(
 			new THREE.RingGeometry(
 				Math.max(hitSize[0], hitSize[2]) * 0.48,
-				Math.max(hitSize[0], hitSize[2]) * 0.52,
+				Math.max(hitSize[0], hitSize[2]) * 0.53,
 				4
 			),
 			floorRingMat
@@ -629,7 +694,6 @@ export class FactorySceneManager {
 		ring.position.y = 0.02;
 		root.add(ring);
 
-		// 3-tier industrial Andon stack light mast
 		const mastGroup = new THREE.Group();
 		mastGroup.position.set(hitSize[0] * 0.42, hitSize[1] - 0.1, hitSize[2] * 0.42);
 
@@ -669,7 +733,6 @@ export class FactorySceneManager {
 		mastGroup.add(mRed, mAmb, mGrn);
 		root.add(mastGroup);
 
-		// Operator Siemens/Fanuc HMI swivel pedestal beside each workcenter
 		const hmiPedestal = new THREE.Mesh(
 			new THREE.CylinderGeometry(0.04, 0.05, 1.25, 10),
 			new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.8, roughness: 0.35 })
@@ -690,9 +753,8 @@ export class FactorySceneManager {
 		hmiScreen.rotation.x = -0.25;
 		root.add(hmiScreen);
 
-		// Invisible raycast hit volume for instant click selection
 		const hitBox = new THREE.Mesh(
-			new THREE.BoxGeometry(hitSize[0] * 1.05, hitSize[1] * 1.15, hitSize[2] * 1.05),
+			new THREE.BoxGeometry(hitSize[0] * 1.08, hitSize[1] * 1.18, hitSize[2] * 1.08),
 			new THREE.MeshBasicMaterial({ visible: false })
 		);
 		hitBox.position.y = hitSize[1] * 0.55;
@@ -726,7 +788,6 @@ export class FactorySceneManager {
 		return rig;
 	}
 
-	// Build engineered fallback/enclosure geometry immediately; GLBs enrich/populate the bays seamlessly once loaded
 	private buildMachineWorkcells(): void {
 		const enclosureDark = new THREE.MeshStandardMaterial({
 			color: 0x1f2630,
@@ -764,7 +825,6 @@ export class FactorySceneManager {
 		for (const spec of cncSpecs) {
 			const rig = this.createMachineRigShell(spec.id, spec.pos, [2.7, 2.3, 2.3]);
 
-			// Precision DMG/MAZAK style industrial enclosure base (stays beneath/integrated with GLB CNC)
 			const cabinet = new THREE.Mesh(new THREE.BoxGeometry(2.35, 2.05, 1.85), enclosureDark);
 			cabinet.position.y = 1.08;
 			cabinet.castShadow = true;
@@ -784,27 +844,34 @@ export class FactorySceneManager {
 			const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.08, 1.88), safetyAccent);
 			stripe.position.y = 2.08;
 			rig.root.add(stripe);
-
-			const spindleHead = new THREE.Mesh(
-				new THREE.CylinderGeometry(0.16, 0.12, 0.45, 16),
-				brushedAlum
-			);
-			spindleHead.position.set(-0.25, 1.45, 0.55);
-			rig.root.add(spindleHead);
-			rig.movingPart = spindleHead;
 		}
 
-		// Laser & Stamping Bays (LASER-01, PRESS-01) + Roller Conveyor Line
-		const laserRig = this.createMachineRigShell('LASER-01', [-9.8, 0, 0.2], [3.1, 2.3, 4.2]);
-		const laserBody = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.0, 3.6), enclosureDark);
-		laserBody.position.y = 1.05;
+		// Laser & Stamping Bays (LASER-01 with live Fiber-Laser cutting table & plasma glow!)
+		const laserRig = this.createMachineRigShell('LASER-01', [-9.8, 0, 0.2], [3.1, 2.3, 4.4]);
+		const laserBody = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.15, 3.8), enclosureDark);
+		laserBody.position.y = 0.62;
 		laserBody.castShadow = true;
 		laserRig.root.add(laserBody);
 		this.trackMesh(laserBody);
 
-		const laserGantry = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.24, 0.36), safetyAccent);
-		laserGantry.position.set(0, 2.12, 0);
-		laserRig.root.add(laserGantry);
+		const sheetMetal = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.04, 3.1), brushedAlum);
+		sheetMetal.position.y = 1.22;
+		laserRig.root.add(sheetMetal);
+
+		const laserGantry = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.22, 0.32), safetyAccent);
+		laserGantry.position.set(0, 1.68, 0);
+
+		const laserBeam = new THREE.Mesh(
+			new THREE.CylinderGeometry(0.02, 0.04, 0.45, 8),
+			new THREE.MeshBasicMaterial({ color: 0xffedd5 })
+		);
+		laserBeam.position.y = 1.44;
+		this.laserNozzle.add(laserBeam);
+		this.laserPointLight = new THREE.PointLight(0xff5500, 3.2, 4.0);
+		this.laserPointLight.position.set(0, 1.3, 0);
+		this.laserNozzle.add(this.laserPointLight);
+
+		laserRig.root.add(laserGantry, this.laserNozzle);
 		laserRig.movingPart = laserGantry;
 
 		const pressRig = this.createMachineRigShell('PRESS-01', [5.6, 0, 3.8], [2.9, 2.8, 2.4]);
@@ -819,7 +886,6 @@ export class FactorySceneManager {
 		pressRig.root.add(pressRam);
 		pressRig.movingPart = pressRam;
 
-		// Robotic Welding Cells (WELD-01, WELD-02) + Safety Perimeter Cage
 		for (const [wId, wx] of [
 			['WELD-01', 4.6],
 			['WELD-02', 7.4]
@@ -833,14 +899,13 @@ export class FactorySceneManager {
 			wRig.root.add(pedestal);
 			this.trackMesh(pedestal);
 
-			// Welding jig table
 			const jig = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.72, 0.75), brushedAlum);
 			jig.position.set(0, 0.4, 0.72);
 			wRig.root.add(jig);
 			this.trackMesh(jig);
 		}
 
-		// Automated Roller Conveyor feeding machined billets between CNC & Robot bays
+		// Roller Conveyor
 		const convGroup = new THREE.Group();
 		convGroup.position.set(-0.8, 0, 0.15);
 		const railMat = new THREE.MeshStandardMaterial({
@@ -869,7 +934,6 @@ export class FactorySceneManager {
 			convGroup.add(leg);
 		}
 
-		// Machined steel/copper pallets gliding along conveyor
 		const palletMat = new THREE.MeshStandardMaterial({
 			color: 0xe2e8f0,
 			metalness: 0.9,
@@ -904,7 +968,6 @@ export class FactorySceneManager {
 			metalness: 0.62
 		});
 
-		// Two parallel 4-level high-bay racks with central crane aisle
 		for (const rx of [-1.25, 1.25]) {
 			for (let z = -4.2; z <= 4.2; z += 1.4) {
 				const postF = new THREE.Mesh(new THREE.BoxGeometry(0.09, 4.8, 0.09), uprightMat);
@@ -934,7 +997,6 @@ export class FactorySceneManager {
 			}
 		}
 
-		// Animated Stacker Crane Mast in central aisle
 		const mast = new THREE.Mesh(
 			new THREE.BoxGeometry(0.22, 4.9, 0.28),
 			new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.7, roughness: 0.3 })
@@ -966,7 +1028,6 @@ export class FactorySceneManager {
 			opacity: 0.24
 		});
 
-		// Cleanroom glass booth
 		const boothWalls = new THREE.Mesh(new THREE.BoxGeometry(2.5, 2.25, 2.1), glassMat);
 		boothWalls.position.y = 1.15;
 		rig.root.add(boothWalls);
@@ -976,14 +1037,12 @@ export class FactorySceneManager {
 		rig.root.add(roofCap);
 		this.trackMesh(roofCap);
 
-		// ZEISS Granite Surface Table
 		const table = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.85, 1.3), graniteMat);
 		table.position.y = 0.46;
 		table.castShadow = true;
 		rig.root.add(table);
 		this.trackMesh(table);
 
-		// Moving CMM Portal Bridge + Ruby Stylus
 		const legL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.85, 0.12), frameMat);
 		legL.position.set(-0.62, 1.3, 0);
 		const legR = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.85, 0.12), frameMat);
@@ -1030,21 +1089,19 @@ export class FactorySceneManager {
 			[
 				new THREE.Vector3(-8.5, 0.06, 6.2),
 				new THREE.Vector3(3.5, 0.06, 6.2),
-				new THREE.Vector3(9.0, 0.06, 6.2),
+				new THREE.Vector3(12.2, 0.06, 5.4),
 				new THREE.Vector3(9.0, 0.06, 1.8),
 				new THREE.Vector3(-8.5, 0.06, 1.8)
 			],
 			true
 		);
 
-		const configs = [
+		for (const cfg of [
 			{ curve: loopA, start: 0.08 },
 			{ curve: loopA, start: 0.56 },
 			{ curve: loopB, start: 0.25 },
 			{ curve: loopB, start: 0.75 }
-		];
-
-		for (const cfg of configs) {
+		]) {
 			const g = new THREE.Group();
 			const body = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.26, 0.76), chassisMat);
 			body.position.y = 0.16;
@@ -1064,7 +1121,6 @@ export class FactorySceneManager {
 			cargo.castShadow = true;
 			g.add(cargo);
 
-			// LiDAR safety ground fan
 			const fan = new THREE.Mesh(
 				new THREE.RingGeometry(0.15, 0.85, 16, 1, -Math.PI / 3, (Math.PI * 2) / 3),
 				lidarGlow
@@ -1088,7 +1144,7 @@ export class FactorySceneManager {
 	}
 
 	private buildWeldingSparkSystem(): void {
-		const count = 56;
+		const count = 64;
 		const positions = new Float32Array(count * 3);
 		this.sparkVelocities = new Float32Array(count * 3);
 
@@ -1122,33 +1178,27 @@ export class FactorySceneManager {
 		this.sparkVelocities[idx * 3 + 2] = (Math.random() - 0.5) * 2.4;
 	}
 
-	// Load real industrial GLB models from /models/ and auto-fit them into our workcells
 	private async loadRealGLBModels(): Promise<void> {
 		const loader = new GLTFLoader();
 		const loadModel = (url: string) =>
-			new Promise<THREE.Group | { scene: THREE.Group; animations: THREE.AnimationClip[] } | null>(
-				(resolve) => {
-					loader.load(
-						url,
-						(gltf) => resolve({ scene: gltf.scene, animations: gltf.animations ?? [] }),
-						undefined,
-						() => resolve(null)
-					);
-				}
-			);
+			new Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] } | null>((resolve) => {
+				loader.load(
+					url,
+					(gltf) => resolve({ scene: gltf.scene, animations: gltf.animations ?? [] }),
+					undefined,
+					() => resolve(null)
+				);
+			});
 
 		const normalizeToHeight = (obj: THREE.Object3D, targetHeight: number): THREE.Group => {
 			const wrapper = new THREE.Group();
 			obj.updateMatrixWorld(true);
 			const box = new THREE.Box3().setFromObject(obj);
 			const size = new THREE.Vector3();
-			const center = new THREE.Vector3();
 			box.getSize(size);
-			box.getCenter(center);
 
 			const maxDim = Math.max(size.y, 0.001);
-			const s = targetHeight / maxDim;
-			obj.scale.multiplyScalar(s);
+			obj.scale.multiplyScalar(targetHeight / maxDim);
 
 			obj.updateMatrixWorld(true);
 			const boxAfter = new THREE.Box3().setFromObject(obj);
@@ -1171,41 +1221,34 @@ export class FactorySceneManager {
 			return wrapper;
 		};
 
-		// 1. Load CNC Machining Center (cnc.glb) and mount at CNC bays
 		const cncGltf = await loadModel('/models/cnc.glb');
-		if (cncGltf && 'scene' in cncGltf && !this.isDisposed) {
+		if (cncGltf && !this.isDisposed) {
 			this.loadedGlbCount++;
 			for (const id of ['CNC-01', 'CNC-02', 'CNC-03', 'TURN-01', 'TURN-02']) {
 				const rig = this.machineRigs.get(id);
 				if (!rig) continue;
-				const cloned = cncGltf.scene.clone(true);
-				const fitted = normalizeToHeight(cloned, 2.15);
+				const fitted = normalizeToHeight(cncGltf.scene.clone(true), 2.15);
 				fitted.position.set(0, 0.08, 0);
-				if (id.startsWith('TURN')) {
-					fitted.rotation.y = Math.PI;
-				}
+				if (id.startsWith('TURN')) fitted.rotation.y = Math.PI;
 				rig.root.add(fitted);
 			}
 		}
 
-		// 2. Load KUKA 6-Axis Robot (kuka.glb) and mount on WELD-01 & WELD-02 pedestals
 		const kukaGltf = await loadModel('/models/kuka.glb');
-		if (kukaGltf && 'scene' in kukaGltf && !this.isDisposed) {
+		if (kukaGltf && !this.isDisposed) {
 			this.loadedGlbCount++;
 			for (const id of ['WELD-01', 'WELD-02']) {
 				const rig = this.machineRigs.get(id);
 				if (!rig) continue;
-				const cloned = kukaGltf.scene.clone(true);
-				const fitted = normalizeToHeight(cloned, 1.95);
+				const fitted = normalizeToHeight(kukaGltf.scene.clone(true), 1.95);
 				fitted.position.set(0, 0.55, -0.15);
 				rig.root.add(fitted);
 				rig.movingPart = fitted;
 			}
 		}
 
-		// 3. Load Stamping & Conveyor Line (conveyer.glb)
 		const convGltf = await loadModel('/models/conveyer.glb');
-		if (convGltf && 'scene' in convGltf && !this.isDisposed) {
+		if (convGltf && !this.isDisposed) {
 			this.loadedGlbCount++;
 			const pressRig = this.machineRigs.get('PRESS-01');
 			if (pressRig) {
@@ -1214,26 +1257,21 @@ export class FactorySceneManager {
 				pressRig.root.add(fitted);
 				if (convGltf.animations.length > 0) {
 					const mixer = new THREE.AnimationMixer(convGltf.scene);
-					for (const clip of convGltf.animations) {
-						mixer.clipAction(clip).play();
-					}
+					for (const clip of convGltf.animations) mixer.clipAction(clip).play();
 					this.mixers.push(mixer);
 				}
 			}
 		}
 
-		// 4. Load Full Automated Robotic Factory Cell (factory_cell.glb) into central integration bay
 		const cellGltf = await loadModel('/models/factory_cell.glb');
-		if (cellGltf && 'scene' in cellGltf && !this.isDisposed) {
+		if (cellGltf && !this.isDisposed) {
 			this.loadedGlbCount++;
 			const fitted = normalizeToHeight(cellGltf.scene, 2.65);
 			fitted.position.set(6.0, 0.06, -5.8);
 			this.rootGroup.add(fitted);
 			if (cellGltf.animations.length > 0) {
 				const mixer = new THREE.AnimationMixer(cellGltf.scene);
-				for (const clip of cellGltf.animations) {
-					mixer.clipAction(clip).play();
-				}
+				for (const clip of cellGltf.animations) mixer.clipAction(clip).play();
 				this.mixers.push(mixer);
 			}
 		}
@@ -1247,7 +1285,6 @@ export class FactorySceneManager {
 		}
 	}
 
-	// Synchronize 3D machine Andon beacons, floor rings, and thermal load from live Go backend!
 	public syncFromPlant(machines: Machine[], _agvs: AGVUnit[]): void {
 		for (const m of machines) {
 			const rig = this.machineRigs.get(m.id);
@@ -1257,24 +1294,25 @@ export class FactorySceneManager {
 			rig.loadPct = m.spindleLoadPct;
 			rig.tempC = m.temperatureC;
 
+			const isHovered = this.hoveredMachineId === m.id;
 			if (m.status === 'FAULT') {
 				rig.redLamp.emissiveIntensity = 3.2;
 				rig.amberLamp.emissiveIntensity = 0.05;
 				rig.greenLamp.emissiveIntensity = 0.05;
 				rig.floorRingMat.color.setHex(0xef4444);
-				rig.floorRingMat.opacity = 0.88;
+				rig.floorRingMat.opacity = 0.9;
 			} else if (m.status === 'SETUP' || m.status === 'MAINTENANCE') {
 				rig.redLamp.emissiveIntensity = 0.05;
 				rig.amberLamp.emissiveIntensity = 2.4;
 				rig.greenLamp.emissiveIntensity = 0.05;
-				rig.floorRingMat.color.setHex(0xf59e0b);
-				rig.floorRingMat.opacity = 0.65;
+				rig.floorRingMat.color.setHex(isHovered ? 0x38bdf8 : 0xf59e0b);
+				rig.floorRingMat.opacity = isHovered ? 0.9 : 0.65;
 			} else {
 				rig.redLamp.emissiveIntensity = 0.05;
 				rig.amberLamp.emissiveIntensity = 0.05;
 				rig.greenLamp.emissiveIntensity = 2.1;
-				rig.floorRingMat.color.setHex(0x10b981);
-				rig.floorRingMat.opacity = 0.42;
+				rig.floorRingMat.color.setHex(isHovered ? 0x38bdf8 : 0x10b981);
+				rig.floorRingMat.opacity = isHovered ? 0.9 : 0.42;
 			}
 		}
 
@@ -1294,7 +1332,6 @@ export class FactorySceneManager {
 				mesh.material = orig;
 			}
 		} else if (mode === 'heatmap') {
-			// Restore base first, then color-code machine rigs by real-time spindle load / fault
 			for (const [mesh, orig] of this.defaultMaterials) {
 				mesh.material = orig;
 			}
@@ -1362,7 +1399,7 @@ export class FactorySceneManager {
 			.normalize();
 		const dist = Math.max(
 			6.0,
-			Math.min(40.0, this.camera.position.distanceTo(this.controls.target) + delta)
+			Math.min(42.0, this.camera.position.distanceTo(this.controls.target) + delta)
 		);
 		this.camera.position.copy(this.controls.target).addScaledVector(dir, dist);
 		this.controls.update();
@@ -1373,6 +1410,25 @@ export class FactorySceneManager {
 		this.camAnim.active = false;
 	};
 
+	private handlePointerMove = (ev: PointerEvent): void => {
+		const rect = this.canvas.getBoundingClientRect();
+		if (!rect.width || !rect.height) return;
+		const ndc = new THREE.Vector2(
+			((ev.clientX - rect.left) / rect.width) * 2 - 1,
+			-((ev.clientY - rect.top) / rect.height) * 2 + 1
+		);
+		this.raycaster.setFromCamera(ndc, this.camera);
+		const hitBoxes: THREE.Object3D[] = [];
+		for (const [, rig] of this.machineRigs) hitBoxes.push(rig.hitBox);
+
+		const hits = this.raycaster.intersectObjects(hitBoxes, false);
+		const nextHover = hits.length > 0 ? (hits[0].object.userData?.machineId as string) : null;
+		if (nextHover !== this.hoveredMachineId) {
+			this.hoveredMachineId = nextHover;
+			this.canvas.style.cursor = nextHover ? 'pointer' : 'grab';
+		}
+	};
+
 	private handlePointerUp = (ev: PointerEvent): void => {
 		const moved = Math.hypot(
 			ev.clientX - this.pointerDownPos.x,
@@ -1380,25 +1436,9 @@ export class FactorySceneManager {
 		);
 		if (moved > 6) return;
 
-		const rect = this.canvas.getBoundingClientRect();
-		const ndc = new THREE.Vector2(
-			((ev.clientX - rect.left) / rect.width) * 2 - 1,
-			-((ev.clientY - rect.top) / rect.height) * 2 + 1
-		);
-
-		this.raycaster.setFromCamera(ndc, this.camera);
-		const hitBoxes: THREE.Object3D[] = [];
-		for (const [, rig] of this.machineRigs) {
-			hitBoxes.push(rig.hitBox);
-		}
-
-		const hits = this.raycaster.intersectObjects(hitBoxes, false);
-		if (hits.length > 0) {
-			const machineId = hits[0].object.userData?.machineId as string | undefined;
-			if (machineId) {
-				this.focusMachine(machineId);
-				this.onMachineSelect?.(machineId);
-			}
+		if (this.hoveredMachineId) {
+			this.focusMachine(this.hoveredMachineId);
+			this.onMachineSelect?.(this.hoveredMachineId);
 		}
 	};
 
@@ -1410,39 +1450,53 @@ export class FactorySceneManager {
 		const elapsed = this.clock.elapsedTime;
 
 		if (this.isKinematicsActive) {
-			for (const mixer of this.mixers) {
-				mixer.update(delta);
-			}
+			for (const mixer of this.mixers) mixer.update(delta);
 
-			// Overhead Bridge Crane smooth travel
+			// Bridge crane + load sway
 			this.craneBridge.position.x = Math.sin(elapsed * 0.22) * 8.5;
 			this.craneTrolley.position.z = Math.cos(elapsed * 0.36) * 5.6;
+			this.craneLoadPendulum.rotation.z = Math.cos(elapsed * 0.22) * 0.05;
+			this.craneLoadPendulum.rotation.x = Math.sin(elapsed * 0.36) * 0.04;
 
-			// AS/RS Stacker Crane vertical & horizontal pallet retrieval
+			// AS/RS stacker crane
 			this.stackerCarriage.position.z = Math.sin(elapsed * 0.55) * 3.6;
 
-			// CMM ZEISS probe scanning motion
+			// ZEISS CMM scanning
 			this.cmmBridge.position.z = Math.sin(elapsed * 1.4) * 0.42;
 
-			// Conveyor workpieces glide
+			// Logistics Euro semi-truck smooth docking & departure cycle
+			const dockWave = Math.max(0, Math.sin(elapsed * 0.28 - 0.6));
+			this.dockTruck.position.x = 18.0 + Math.pow(dockWave, 2.2) * 5.4;
+
+			// Fiber laser head tracing contour
+			const laserActive = this.machineRigs.get('LASER-01')?.status === 'RUNNING';
+			this.laserNozzle.visible = laserActive;
+			if (laserActive) {
+				const lz = Math.sin(elapsed * 1.9) * 1.25;
+				const lx = Math.cos(elapsed * 3.1) * 0.65;
+				this.laserNozzle.position.set(lx, 0, lz);
+				if (this.laserPointLight) {
+					this.laserPointLight.intensity = 2.6 + Math.sin(elapsed * 28) * 1.1;
+				}
+			}
+
 			for (const wp of this.conveyorWorkpieces) {
 				wp.offset = (wp.offset + delta * 0.075) % 1;
 				wp.mesh.position.x = -4.6 + wp.offset * 9.2;
 			}
 
-			// Individual machine kinematics & welding arc flashes
 			for (const [id, rig] of this.machineRigs) {
 				if (rig.status === 'FAULT') {
-					// Blink critical red Andon beacon
 					rig.redLamp.emissiveIntensity = Math.sin(elapsed * 10) > 0 ? 3.8 : 0.4;
 					if (rig.weldLight) rig.weldLight.intensity = 0;
 					continue;
 				}
 				if (rig.movingPart && rig.status === 'RUNNING') {
 					if (id.startsWith('WELD')) {
-						rig.movingPart.rotation.y = Math.sin(elapsed * 1.8 + (id === 'WELD-02' ? 1.5 : 0)) * 0.45;
+						rig.movingPart.rotation.y =
+							Math.sin(elapsed * 1.8 + (id === 'WELD-02' ? 1.5 : 0)) * 0.45;
 					} else if (id === 'LASER-01') {
-						rig.movingPart.position.z = Math.sin(elapsed * 1.6) * 1.3;
+						rig.movingPart.position.z = Math.sin(elapsed * 1.9) * 1.25;
 					} else if (id === 'PRESS-01') {
 						rig.movingPart.position.y = 1.45 + Math.abs(Math.sin(elapsed * 2.4)) * 0.45;
 					}
@@ -1453,7 +1507,6 @@ export class FactorySceneManager {
 				}
 			}
 
-			// AGV fleet smooth autonomous navigation
 			for (const agv of this.agvRigs) {
 				agv.progress = (agv.progress + delta * 0.045) % 1;
 				const pt = agv.curve.getPointAt(agv.progress);
@@ -1462,7 +1515,6 @@ export class FactorySceneManager {
 				agv.group.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), tan);
 			}
 
-			// Welding sparks physics
 			if (this.sparkSystem) {
 				const attr = this.sparkSystem.geometry.getAttribute('position') as THREE.BufferAttribute;
 				const arr = attr.array as Float32Array;
@@ -1476,29 +1528,23 @@ export class FactorySceneManager {
 						arr[i * 3 + 1] += this.sparkVelocities[i * 3 + 1] * delta;
 						arr[i * 3 + 2] += this.sparkVelocities[i * 3 + 2] * delta;
 						this.sparkVelocities[i * 3 + 1] -= 6.5 * delta;
-						if (arr[i * 3 + 1] <= 0.08) {
-							this.resetSpark(arr, i);
-						}
+						if (arr[i * 3 + 1] <= 0.08) this.resetSpark(arr, i);
 					}
 					attr.needsUpdate = true;
 				}
 			}
 		}
 
-		// Smooth roof cutaway height interpolation
 		this.roofGroup.position.y += (this.roofTargetY - this.roofGroup.position.y) * 0.1;
 		this.roofGroup.visible = this.roofGroup.position.y < 4.9;
 
-		// Smooth camera fly-to transitions
 		if (this.camAnim.active) {
 			this.camAnim.t = Math.min(1, this.camAnim.t + delta * 1.9);
 			const ease = 1 - Math.pow(1 - this.camAnim.t, 3);
 			this.camera.position.lerpVectors(this.camAnim.fromPos, this.camAnim.toPos, ease);
 			this.controls.target.lerpVectors(this.camAnim.fromTarget, this.camAnim.toTarget, ease);
 			this.controls.update();
-			if (this.camAnim.t >= 1) {
-				this.camAnim.active = false;
-			}
+			if (this.camAnim.t >= 1) this.camAnim.active = false;
 		} else {
 			this.controls.autoRotate = this.isAutoRotate;
 			this.controls.autoRotateSpeed = 1.1;
@@ -1564,6 +1610,7 @@ export class FactorySceneManager {
 		this.isDisposed = true;
 		if (this.reqId) cancelAnimationFrame(this.reqId);
 		this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
+		this.canvas.removeEventListener('pointermove', this.handlePointerMove);
 		this.canvas.removeEventListener('pointerup', this.handlePointerUp);
 		window.removeEventListener('resize', this.onResize);
 		this.controls.dispose();

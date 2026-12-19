@@ -26,6 +26,8 @@ const proxy: RequestHandler = async ({ params, request, url }) => {
 		const outHeaders = new Headers();
 		const upType = upstreamRes.headers.get('content-type');
 		if (upType) outHeaders.set('content-type', upType);
+		const upDisp = upstreamRes.headers.get('content-disposition');
+		if (upDisp) outHeaders.set('content-disposition', upDisp);
 		const upCache = upstreamRes.headers.get('cache-control');
 		if (upCache) outHeaders.set('cache-control', upCache);
 		if (upType?.includes('text/event-stream')) {

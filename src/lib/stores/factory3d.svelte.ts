@@ -1,16 +1,16 @@
+import type { FactorySceneManager } from '#lib/three/factoryScene.ts';
 import type {
 	CameraPreset,
-	FactorySceneManager,
 	SceneTelemetry,
 	ViewShaderMode
-} from '#lib/three/factoryScene.ts';
-import { CAMERA_PRESETS } from '#lib/three/factoryScene.ts';
+} from '#lib/three/factoryPresets.ts';
+import { CAMERA_PRESETS } from '#lib/three/factoryPresets.ts';
 
 class Factory3DStore {
 	manager: FactorySceneManager | null = $state(null);
 	telemetry: SceneTelemetry = $state({
 		camAzimuth: 42,
-		camElev: 14.2,
+		camElev: 14.6,
 		fps: 60,
 		loadedGlbs: 4,
 		mode: 'pbr'
