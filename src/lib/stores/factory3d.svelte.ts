@@ -1,78 +1,84 @@
-import type { FactorySceneManager, HotspotDef, SceneTelemetry } from '#lib/three/factoryScene.js';
-import { FACTORY_HOTSPOTS } from '#lib/three/factoryScene.js';
+import type {
+	CameraPreset,
+	FactorySceneManager,
+	SceneTelemetry,
+	ViewShaderMode
+} from '#lib/three/factoryScene.ts';
+import { CAMERA_PRESETS } from '#lib/three/factoryScene.ts';
 
 class Factory3DStore {
 	manager: FactorySceneManager | null = $state(null);
 	telemetry: SceneTelemetry = $state({
-		camAzimuth: 224,
-		camFov: 38,
-		camElev: 4.5,
+		camAzimuth: 42,
+		camElev: 14.2,
 		fps: 60,
-		oee: 96.2,
-		activeAxes: 6,
-		status: 'OPTIMAL_CYCLE'
+		loadedGlbs: 4,
+		mode: 'pbr'
 	});
-	hotspotScreenCoords: Record<string, { x: number; y: number; visible: boolean }> = $state({});
-	selectedHotspot: HotspotDef | null = $state(null);
-	isStudioActive: boolean = $state(false);
-	isExploded: boolean = $state(false);
-	isXRay: boolean = $state(false);
+	pins: Record<string, { x: number; y: number; visible: boolean }> = $state({});
+	activePresetId: string = $state('overview');
+	shaderMode: ViewShaderMode = $state('pbr');
 	isKinematics: boolean = $state(true);
+	isRoofCutaway: boolean = $state(true);
 	isAutoRotate: boolean = $state(false);
+	showPins: boolean = $state(true);
 
-	setManager(mgr: FactorySceneManager) {
+	setManager(mgr: FactorySceneManager | null): void {
 		this.manager = mgr;
+		if (!mgr) return;
 		mgr.onTelemetryUpdate = (t) => {
 			this.telemetry = t;
 		};
-		mgr.onHotspotScreenPositions = (positions) => {
-			const map: Record<string, { x: number; y: number; visible: boolean }> = {};
-			for (const p of positions) {
-				map[p.id] = { x: p.x, y: p.y, visible: p.visible };
+		mgr.onMachinePinsUpdate = (list) => {
+			const next: Record<string, { x: number; y: number; visible: boolean }> = {};
+			for (const p of list) {
+				next[p.id] = { x: p.x, y: p.y, visible: p.visible };
 			}
-			this.hotspotScreenCoords = map;
+			this.pins = next;
 		};
 	}
 
-	selectHotspot(hotspot: HotspotDef | null) {
-		this.selectedHotspot = hotspot;
-		if (hotspot && this.manager) {
-			this.manager.focusHotspot(hotspot);
+	selectPreset(preset: CameraPreset): void {
+		this.activePresetId = preset.id;
+		this.manager?.flyToPreset(preset);
+	}
+
+	focusMachine(machineId: string): void {
+		this.activePresetId = '';
+		this.manager?.focusMachine(machineId);
+	}
+
+	setShaderMode(mode: ViewShaderMode): void {
+		this.shaderMode = mode;
+		this.manager?.applyShaderMode(mode);
+	}
+
+	toggleKinematics(): void {
+		this.isKinematics = !this.isKinematics;
+		if (this.manager) {
+			this.manager.isKinematicsActive = this.isKinematics;
 		}
 	}
 
-	toggleExplode() {
-		this.isExploded = !this.isExploded;
-		this.manager?.setExplode(this.isExploded);
+	toggleRoof(): void {
+		this.isRoofCutaway = !this.isRoofCutaway;
+		this.manager?.setRoofCutaway(this.isRoofCutaway);
 	}
 
-	toggleXRay() {
-		this.isXRay = !this.isXRay;
-		this.manager?.setXRay(this.isXRay);
-	}
-
-	toggleKinematics() {
-		this.isKinematics = !this.isKinematics;
-		this.manager?.toggleKinematics();
-	}
-
-	toggleAutoRotate() {
+	toggleAutoRotate(): void {
 		this.isAutoRotate = !this.isAutoRotate;
-		this.manager?.toggleAutoRotate();
+		if (this.manager) {
+			this.manager.isAutoRotate = this.isAutoRotate;
+		}
 	}
 
-	resetView() {
-		this.selectedHotspot = null;
-		this.manager?.resetStudioView();
+	resetView(): void {
+		const overview = CAMERA_PRESETS[0];
+		this.selectPreset(overview);
 	}
 
-	zoom(delta: number) {
-		this.manager?.zoom(delta);
-	}
-
-	setStudioMode(active: boolean) {
-		this.isStudioActive = active;
-		this.manager?.setInteractiveMode(active);
+	zoom(delta: number): void {
+		this.manager?.zoomStep(delta);
 	}
 }
 

@@ -1,100 +1,39 @@
-# vinext-starter
+# PROMSYS — Индустриальная платформа MES, APS, WMS & SCADA (Go + SvelteKit + Three.js)
 
-A clean full-stack starter running on
-[vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and
-Drizzle support.
+Промышленная платформа управления производственным предприятием **PROMSYS**: математическое пооперационное планирование загрузки станков ЧПУ (**APS**), безбумажная диспетчеризация цеха и терминалы операторов (**MES**), адресный склад и управление AGV (**WMS**), живая телеметрия ПЛК (**SCADA / OPC-UA**), контроль качества и цифровой паспорт партий (**QMS**), а также реалистичный **3D Цифровой Двойник цеха**.
 
-## Prerequisites
+## Архитектура
 
-- Node.js `>=22.13.0`
+- **Промышленное ядро на Go (`backend/`)**:
+  - Нативный сервис `promsysd` без внешних CGo-зависимостей (`Go 1.23+`).
+  - Реальный решатель конечных мощностей (`internal/aps/solver.go`) с матрицей переналадок по оснастке, сравнением против ручного FIFO/Excel и автоматическим обходом аварийных станков.
+  - Движок цехового исполнения **MES**, адресный склад **WMS** с флотом AGV, физический симулятор телеметрии ЧПУ **SCADA** (1 Гц, кольцевой буфер осциллографов), стенд 3D-КИМ **QMS**, генератор цифровых паспортов партий и мост обмена с **1C:ERP**.
+  - REST API + потоковая шина реального времени **Server-Sent Events** (`/api/v1/stream`).
+- **Веб-интерфейс и 3D Цифровой Двойник (`src/`)**:
+  - **SvelteKit 5 + Tailwind CSS v4** с автоматическим супервизором Go-процесса (`src/lib/server/goSupervisor.ts`) и потоковым прокси `/api/*`.
+  - **Three.js PBR Digital Twin (`src/lib/three/factoryScene.ts`)**: стальной промышленный корпус с мостовым краном 25Т, высотным автоскладом AS/RS, чистовой зоной КИМ ZEISS, роботами AGV и реальными `.glb` моделями станков ЧПУ и роботов KUKA, синхронизированными со статусами Go-сервера.
+  - Полноэкранный рабочий пульт диспетчера по маршруту `/demo`.
 
-## Quick Start
+## Быстрый старт
 
 ```bash
-npm install
-npm run dev
-npm run build
+# 1. Тесты и сборка Go-ядра
+pnpm run test:go
+pnpm run build:go
+
+# 2. Запуск в режиме разработки (SvelteKit + Go Core)
+pnpm dev
+
+# 3. Полная проверка типов, сборка и интеграционные тесты (Frontend + Go API + 3D GLB)
+pnpm lint
+pnpm test
 ```
 
-This starter does not use `wrangler.jsonc`.
+## Сборка и запуск в Docker
 
-## Included Shape
+Многоступенчатый `Dockerfile` компилирует статический бинарник `promsysd` на Go и продакшен-сборку SvelteKit в единый контейнер с портом `3000`:
 
-- edit site code under `app/`
-- `.openai/hosting.json` declares optional Sites D1 and R2 bindings
-- `vite.config.ts` simulates declared bindings for local development
-- `db/schema.ts` starts intentionally empty
-- `examples/d1/` contains an optional D1 example surface
-- `drizzle.config.ts` supports local migration generation when needed
-
-## Workspace Auth Headers
-
-Signed-in visitors receive both `oai-authenticated-user-id` and `oai-authenticated-user-email`. Private Sites require every visitor to sign in; public Sites may also have anonymous visitors, for whom neither header is present.
-
-The user ID is stable for the same user on the same Site and different across Sites. Email and name are intended for display or contact purposes.
-
-SIWC-authenticated workspace sites may also receive
-`oai-authenticated-user-full-name` when the user's SIWC profile has a non-empty
-`name` claim. The full-name value is percent-encoded UTF-8 and is accompanied by
-`oai-authenticated-user-full-name-encoding: percent-encoded-utf-8`.
-
-Treat the full name as optional and fall back to email when it is absent:
-
-```tsx
-import { headers } from "next/headers";
-
-export default async function Home() {
-  const requestHeaders = await headers();
-  const userId = requestHeaders.get("oai-authenticated-user-id");
-  const email = requestHeaders.get("oai-authenticated-user-email");
-  const encodedFullName = requestHeaders.get("oai-authenticated-user-full-name");
-  const fullName =
-    encodedFullName &&
-    requestHeaders.get("oai-authenticated-user-full-name-encoding") ===
-      "percent-encoded-utf-8"
-      ? decodeURIComponent(encodedFullName)
-      : null;
-
-  const displayName = fullName ?? email;
-  // ...
-}
+```bash
+docker build -t promosys:latest .
+docker run --rm -p 3000:3000 promosys:latest
 ```
-
-## Optional Dispatch-Owned ChatGPT Sign-In
-
-Import the ready-to-use helpers from `app/chatgpt-auth.ts` when the site needs
-optional or required ChatGPT sign-in:
-
-- Use `getChatGPTUser()` for optional signed-in UI.
-- Use `requireChatGPTUser(returnTo)` for server-rendered pages that should send
-  anonymous visitors through Sign in with ChatGPT.
-- Use `chatGPTSignInPath(returnTo)` and `chatGPTSignOutPath(returnTo)` for
-  browser links or actions.
-- Pass a same-origin relative `returnTo` path for the destination after sign-in
-  or sign-out. The helper validates and safely encodes it.
-- Mark protected pages with `export const dynamic = "force-dynamic"` because
-  they depend on per-request identity headers.
-
-Dispatch owns `/signin-with-chatgpt`, `/signout-with-chatgpt`, `/callback`, the
-OAuth cookies, and identity header injection. Do not implement app routes for
-those reserved paths. Routes that do not import and call the helper remain
-anonymous-compatible.
-
-SIWC establishes identity only; it does not prove workspace membership. Use the
-Sites hosting platform's access policy controls for workspace-wide restrictions,
-or enforce explicit server-side membership or allowlist checks.
-
-Use SIWC for account pages, user-specific dashboards, saved records, and write
-actions tied to the current ChatGPT user. Leave public content anonymous.
-
-## Useful Commands
-
-- `npm run dev`: start local development
-- `npm run build`: verify the vinext build output
-- `npm test`: build the starter and verify its rendered loading skeleton
-- `npm run db:generate`: generate Drizzle migrations after schema changes
-
-## Learn More
-
-- [vinext Documentation](https://github.com/cloudflare/vinext)
-- [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)

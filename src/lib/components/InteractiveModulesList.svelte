@@ -1,342 +1,181 @@
 <script lang="ts">
-	import { browser } from '$app/env';
-	import gsap from 'gsap';
-	import { CORE_MODULES, type CoreModule } from '#lib/data/platformData.ts';
-	import { textReveal } from '#lib/actions/textReveal.ts';
-	import { cursorHover } from '#lib/actions/cursorHover.ts';
 	import ModuleSchematicPreview from './ModuleSchematicPreview.svelte';
+	import type { ModulePreviewType } from '#lib/data/platformData.ts';
 
-	let sectionEl = $state<HTMLElement | null>(null);
-	let previewEl = $state<HTMLDivElement | null>(null);
-	let hoveredModule = $state<CoreModule | null>(null);
-	let expandedIndex = $state<string | null>('01');
-	let isPointerFine = $state(false);
+	interface EnterpriseModule {
+		num: string;
+		code: string;
+		color: string;
+		title: string;
+		subtitle: string;
+		metric: string;
+		metricLabel: string;
+		previewType: ModulePreviewType;
+		bullets: string[];
+		protocols: string[];
+	}
 
-	let quickX: gsap.QuickToFunc | null = null;
-	let quickY: gsap.QuickToFunc | null = null;
-
-	$effect(() => {
-		if (!browser) return;
-
-		isPointerFine =
-			window.matchMedia('(hover: hover)').matches && window.matchMedia('(pointer: fine)').matches;
-
-		if (!isPointerFine || !previewEl) return;
-
-		gsap.set(previewEl, { xPercent: 10, yPercent: -55, scale: 0.92, autoAlpha: 0 });
-		quickX = gsap.quickTo(previewEl, 'x', { duration: 0.38, ease: 'power3.out' });
-		quickY = gsap.quickTo(previewEl, 'y', { duration: 0.38, ease: 'power3.out' });
-
-		const el = sectionEl;
-		const onMove = (e: PointerEvent) => handlePointerMove(e);
-		const onLeave = () => {
-			hoveredModule = null;
-		};
-
-		el?.addEventListener('pointermove', onMove, { passive: true });
-		el?.addEventListener('pointerleave', onLeave);
-
-		return () => {
-			el?.removeEventListener('pointermove', onMove);
-			el?.removeEventListener('pointerleave', onLeave);
-			quickX = null;
-			quickY = null;
-		};
-	});
-
-	$effect(() => {
-		if (!browser || !previewEl || !isPointerFine) return;
-
-		if (hoveredModule) {
-			gsap.to(previewEl, {
-				autoAlpha: 1,
-				scale: 1,
-				duration: 0.25,
-				ease: 'power3.out',
-				overwrite: 'auto'
-			});
-		} else {
-			gsap.to(previewEl, {
-				autoAlpha: 0,
-				scale: 0.94,
-				duration: 0.2,
-				ease: 'power2.in',
-				overwrite: 'auto'
-			});
+	const modules: EnterpriseModule[] = [
+		{
+			num: '01',
+			code: 'APS',
+			color: '#FF3B00',
+			title: 'APS — Конечное пооперационное планирование',
+			subtitle: 'Математический решатель расписания на Go с учётом оснастки и смен',
+			metric: '< 1 мс',
+			metricLabel: 'ПЕРЕСЧЁТ СЕТКИ',
+			previewType: 'aps-gantt',
+			bullets: [
+				'Автоматически группирует партии по семействам наладки — сокращает простои переналадки до 41%',
+				'Мгновенно перестраивает план цеха при поломке станка или появлении срочного VIP-заказа',
+				'Показывает реальную дату готовности заказа ещё на этапе согласования договора с клиентом'
+			],
+			protocols: ['Go CP-Solver', 'Матрица наладок', 'Конечные мощности', 'Диаграмма Ганта']
+		},
+		{
+			num: '02',
+			code: 'MES',
+			color: '#38BDF8',
+			title: 'MES — Цеховая диспетчеризация и терминалы ЧПУ',
+			subtitle: 'Безбумажная выдача сменных заданий, контроль операций и вызов служб e-Andon',
+			metric: '100%',
+			metricLabel: 'ПРОЗРАЧНОСТЬ СМЕНЫ',
+			previewType: 'mes-shopfloor',
+			bullets: [
+				'Удобный промышленный интерфейс для работы в перчатках: пуск операции, сдача годных, фиксация брака',
+				'Мгновенное оповещение наладчика, механика или мастера ОТК при остановке поста (e-Andon)',
+				'Честный пооперационный учёт выработки каждого станка и оператора без бумажных сводок'
+			],
+			protocols: ['Цеховой HMI', 'e-Andon', 'Штрихкод / RFID', 'Контроль норм']
+		},
+		{
+			num: '03',
+			code: 'SCADA / IIoT',
+			color: '#10B981',
+			title: 'SCADA & IIoT — Прямая телеметрия оборудования',
+			subtitle: 'Сбор сигналов напрямую с контроллеров ЧПУ, роботов, прессов и универсальных станков',
+			metric: '0.00%',
+			metricLabel: 'ПОТЕРЬ ДАННЫХ',
+			previewType: 'iiot-telemetry',
+			bullets: [
+				'Прямой опрос Siemens Sinumerik, FANUC FOCAS, Heidenhain, KUKA, Beckhoff и Modbus-модулей',
+				'Контроль реальной нагрузки шпинделя, тока привода, температуры и вибрации по стандарту ISO 10816',
+				'Ретрофит старых универсальных станков без ЧПУ через промышленные датчики тока за 1 рабочий день'
+			],
+			protocols: ['OPC-UA Binary', 'FANUC FOCAS 2', 'PROFINET S7', 'Modbus TCP']
+		},
+		{
+			num: '04',
+			code: 'WMS + QMS',
+			color: '#F59E0B',
+			title: 'WMS & QMS — Адресный склад, AGV и Цифровой паспорт',
+			subtitle: 'Ячеистое хранение металла и готовой продукции, управление погрузчиками и генеалогия партий',
+			metric: 'FIFO / 1C',
+			metricLabel: 'СКВОЗНОЙ КОНТУР',
+			previewType: 'bom-twin',
+			bullets: [
+				'Адресный учёт остатков в разрезе плавок и сертификатов, автоматическая комплектация под план APS',
+				'Встроенный журнал инструментального контроля ОТК / 3D-КИМ с блокировкой отгрузки несоответствующей партии',
+				'Двусторонняя синхронизация заказов, актов выпуска и электронных ТТН с 1C:ERP УП 2.5 и SAP'
+			],
+			protocols: ['DataMatrix / GS1', 'Адресные ячейки', 'Цифровой паспорт', 'Мост 1C:ERP']
 		}
-	});
+	];
 
-	function handlePointerMove(e: PointerEvent): void {
-		if (!isPointerFine || !previewEl) return;
-		const vw = window.innerWidth;
-		const previewWidth = 356;
-		const x = e.clientX + previewWidth + 44 > vw ? e.clientX - previewWidth - 40 : e.clientX;
-		quickX?.(x);
-		quickY?.(e.clientY);
-	}
-
-	function handleRowEnter(mod: CoreModule, e: PointerEvent): void {
-		if (isPointerFine && previewEl && !hoveredModule) {
-			const vw = window.innerWidth;
-			const previewWidth = 356;
-			const x = e.clientX + previewWidth + 44 > vw ? e.clientX - previewWidth - 40 : e.clientX;
-			gsap.set(previewEl, { x, y: e.clientY });
-		}
-		hoveredModule = mod;
-	}
-
-	function toggleExpand(index: string): void {
-		expandedIndex = expandedIndex === index ? null : index;
-	}
+	let openNum = $state<string>('01');
 </script>
 
-<section
-	id="modules"
-	bind:this={sectionEl}
-	class="relative border-b border-[var(--border-hairline)] py-16 lg:py-24"
->
+<section id="modules" class="relative border-b border-[var(--border-hairline)] bg-[var(--bg-primary)] py-16 lg:py-24">
 	<div class="mx-auto max-w-[1680px] px-4 lg:px-8">
-		<!-- SLG-style Clear Editorial Section Header -->
-		<div class="mb-10 grid grid-cols-1 items-end gap-6 lg:grid-cols-12">
-			<div class="lg:col-span-7">
-				<div class="font-mono-tech mb-2 text-[11px] tracking-[0.14em] text-[var(--accent)] uppercase">
-					[ 02 // ЯДРО СИСТЕМЫ MES &amp; APS ]
+		<div class="mb-10 flex flex-col justify-between gap-4 border-b border-[var(--border-hairline)] pb-7 lg:flex-row lg:items-end">
+			<div>
+				<div class="font-mono-tech text-xs font-bold tracking-[0.14em] text-[var(--accent)] uppercase">
+					АРХИТЕКТУРА ПРОМЫШЛЕННОЙ ПЛАТФОРМЫ
 				</div>
-				<h2
-					use:textReveal={{ mode: 'scroll', stagger: 0.06 }}
-					class="font-industrial text-4xl leading-[0.98] font-extrabold tracking-[-0.01em] uppercase sm:text-6xl"
-				>
-					4 МОДУЛЯ ВМЕСТО ХАОСА
+				<h2 class="font-industrial mt-2 text-3xl font-extrabold tracking-tight text-[var(--text-primary)] uppercase sm:text-5xl">
+					МОДУЛИ ЕДИНОЙ СИСТЕМЫ PROMSYS
 				</h2>
 			</div>
-			<p class="font-mono-tech text-xs leading-relaxed text-[var(--text-secondary)] sm:text-sm lg:col-span-5 lg:text-right">
-				Наведите на любую строку, чтобы увидеть живую схему работы. Кликните — раскроется
-				подробная карточка «было → стало».
+			<p class="max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">
+				Можно внедрять поэтапно — начать с мониторинга станков ЧПУ и сменных заданий MES, а затем подключить автоматический планировщик APS и адресный склад WMS.
 			</p>
 		</div>
 
-		<!-- Full-Width 1px-Ruled Interactive Modules Registry with Color-Coded CRT Cards -->
-		<div class="border border-[var(--border-hairline)] divide-y divide-[var(--border-hairline)]">
-			{#each CORE_MODULES as mod (mod.index)}
-				{@const isHovered = hoveredModule?.index === mod.index}
-				{@const isExpanded = expandedIndex === mod.index}
-				<article
-					onpointerenter={(e) => handleRowEnter(mod, e)}
-					class="group relative transition-colors duration-250"
-					class:bg-[var(--bg-elevated)]={isHovered && !isExpanded}
-				>
+		<div class="divide-y divide-[var(--border-hairline)] border border-[var(--border-hairline)] bg-[var(--bg-card)]">
+			{#each modules as mod (mod.num)}
+				{@const expanded = openNum === mod.num}
+				<div>
 					<button
 						type="button"
-						onclick={() => toggleExpand(mod.index)}
-						aria-expanded={isExpanded}
-						use:cursorHover={{ label: mod.cursorLabel, variant: 'inspect' }}
-						class="grid w-full grid-cols-12 items-stretch text-left"
+						onclick={() => (openNum = expanded ? '' : mod.num)}
+						aria-expanded={expanded}
+						class="grid w-full grid-cols-12 items-center gap-4 px-5 py-5 text-left transition-colors hover:bg-[var(--bg-elevated)] sm:px-7"
 					>
-						<!-- Index Box (Inverts starkly on hover/expand with module accent indicator) -->
-						<div
-							class={`font-mono-tech col-span-2 flex flex-col justify-between border-r border-[var(--border-hairline)] p-4 transition-colors duration-250 sm:col-span-2 md:col-span-1 md:p-6 ${
-								isHovered || isExpanded
-									? 'bg-[var(--bg-inverted)] text-[var(--text-inverted)]'
-									: 'bg-transparent text-[var(--text-primary)]'
-							}`}
-						>
-							<span class="font-pixel text-2xl font-bold md:text-3xl">{mod.index}</span>
+						<div class="col-span-12 flex items-center gap-3 md:col-span-8">
 							<span
-								class="mt-2 text-[10px] font-bold tracking-[0.12em] uppercase"
-								style="color: {isHovered || isExpanded ? mod.accentColor : 'var(--text-muted)'};"
+								class="font-mono-tech px-2.5 py-1 text-xs font-bold text-black"
+								style="background-color: {mod.color};"
 							>
 								{mod.code}
 							</span>
-						</div>
-
-						<!-- Title, Plain Russian Value & Protocols (Shifts cleanly right on hover) -->
-						<div
-							class="col-span-10 flex flex-col justify-center border-r-0 border-[var(--border-hairline)] px-4 py-6 sm:px-6 md:col-span-8 md:border-r lg:py-7"
-						>
-							<div
-								class="transition-transform duration-300 ease-out"
-								class:translate-x-4={isHovered}
-							>
-								<div class="flex flex-wrap items-center gap-2.5">
-									<span
-										class="font-mono-tech px-2 py-0.5 text-[10px] font-bold text-[#0D0E10] uppercase"
-										style="background-color: {mod.accentColor};"
-									>
-										{mod.channelTag}
-									</span>
-									<h3 class="text-xl leading-tight font-bold tracking-[-0.025em] sm:text-2xl lg:text-3xl">
-										{mod.title}
-									</h3>
-								</div>
-
-								<p class="mt-2.5 text-sm font-medium text-[var(--text-primary)] sm:text-base">
-									{mod.plainBenefitRu}
-								</p>
-								<p class="font-mono-tech mt-1 text-xs text-[var(--text-muted)]">
-									{mod.subtitleRu}
-								</p>
+							<div>
+								<h3 class="font-industrial text-lg font-bold text-[var(--text-primary)] sm:text-2xl">
+									{mod.title}
+								</h3>
+								<p class="mt-0.5 text-xs text-[var(--text-secondary)] sm:text-sm">{mod.subtitle}</p>
 							</div>
 						</div>
 
-						<!-- Right Metric & Toggle -->
-						<div
-							class="font-mono-tech col-span-12 flex items-center justify-between border-t border-[var(--border-hairline)] px-4 py-4 md:col-span-3 md:flex-col md:items-end md:justify-between md:border-t-0 md:p-6"
-						>
+						<div class="col-span-12 flex items-center justify-between gap-4 md:col-span-4 md:justify-end">
 							<div class="text-left md:text-right">
-								<div class="text-[10px] tracking-[0.12em] text-[var(--text-muted)] uppercase">
-									{mod.slaLabel}
-								</div>
-								<div
-									class="font-pixel mt-0.5 text-2xl font-bold lg:text-3xl"
-									style="color: {mod.accentColor};"
-								>
-									{mod.slaMetric}
-								</div>
+								<div class="font-mono-tech text-[10px] text-[var(--text-muted)] uppercase">{mod.metricLabel}</div>
+								<div class="font-industrial text-xl font-extrabold" style="color: {mod.color};">{mod.metric}</div>
 							</div>
-
-							<div class="flex items-center gap-2 text-[11px] uppercase">
-								<span class="text-[var(--text-secondary)]">
-									{isExpanded ? 'Свернуть' : 'Подробнее'}
-								</span>
-								<span
-									class="inline-flex h-6 w-6 items-center justify-center border border-[var(--border-strong)] font-bold transition-colors"
-									style={isExpanded
-										? `background-color: ${mod.accentColor}; border-color: ${mod.accentColor}; color: #0D0E10;`
-										: ''}
-								>
-									{isExpanded ? '×' : '+'}
-								</span>
-							</div>
+							<span class="flex h-8 w-8 items-center justify-center border border-[var(--border-strong)] font-mono-tech text-sm font-bold">
+								{expanded ? '−' : '+'}
+							</span>
 						</div>
 					</button>
 
-					<!-- Expanded Color-Coded CRT Detail Card (SLG .inside signature look!) -->
-					{#if isExpanded}
-						<div
-							class="crt-scanlines relative grid grid-cols-1 overflow-hidden border-t border-[var(--border-hairline)] lg:grid-cols-12"
-							style="background: radial-gradient(circle at 88% 25%, {mod.accentColor}24 0%, transparent 55%), var(--bg-deep);"
-						>
-							<!-- Decorative Pixel Block Cluster (homage to SLG's inside cards) -->
-							<div
-								aria-hidden="true"
-								class="pointer-events-none absolute top-4 right-4 hidden grid-cols-4 gap-1 opacity-30 lg:grid"
-							>
-								{#each [1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1] as filled, i (i)}
-									<span
-										class="block h-5 w-5"
-										style="background-color: {filled ? mod.accentColor : 'transparent'};"
-									></span>
-								{/each}
-							</div>
+					{#if expanded}
+						<div class="grid grid-cols-1 gap-6 border-t border-[var(--border-hairline)] bg-[var(--bg-deep)] p-5 sm:p-7 lg:grid-cols-12">
+							<div class="space-y-4 lg:col-span-7">
+								<div class="space-y-2.5">
+									{#each mod.bullets as b (b)}
+										<div class="flex items-start gap-3 border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3.5 text-sm text-[var(--text-primary)]">
+											<span class="mt-1.5 h-2 w-2 shrink-0" style="background-color: {mod.color};"></span>
+											<span>{b}</span>
+										</div>
+									{/each}
+								</div>
 
-							<div
-								class="relative z-10 border-b border-[var(--border-hairline)] p-5 sm:p-8 lg:col-span-7 lg:border-r lg:border-b-0"
-							>
-								<!-- Before -> After Clarity Strip -->
-								<div class="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
-									<div class="border border-[var(--border-hairline)] bg-[var(--bg-primary)]/75 p-3.5">
-										<div class="font-mono-tech text-[10px] tracking-[0.12em] text-[var(--text-muted)] uppercase">
-											КАК ОБЫЧНО НА ЗАВОДЕ
-										</div>
-										<div class="mt-1.5 text-sm text-[var(--text-secondary)]">
-											{mod.beforeAfterRu.before}
-										</div>
+								<div class="flex flex-wrap items-center justify-between gap-3 pt-2">
+									<div class="flex flex-wrap gap-1.5">
+										{#each mod.protocols as proto (proto)}
+											<span class="font-mono-tech border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)]">
+												{proto}
+											</span>
+										{/each}
 									</div>
-									<div
-										class="border p-3.5 bg-[var(--bg-primary)]/85"
-										style="border-color: {mod.accentColor};"
+
+									<a
+										href="#demo"
+										class="font-mono-tech inline-flex items-center gap-1.5 border border-[var(--accent)] bg-[var(--accent)]/15 px-3.5 py-2 text-xs font-bold text-[var(--accent)] uppercase hover:bg-[var(--accent)] hover:text-white"
 									>
-										<div
-											class="font-mono-tech text-[10px] font-bold tracking-[0.12em] uppercase"
-											style="color: {mod.accentColor};"
-										>
-											КАК СТАНОВИТСЯ С PROMSYS
-										</div>
-										<div class="mt-1.5 text-sm font-semibold text-[var(--text-primary)]">
-											{mod.beforeAfterRu.after}
-										</div>
-									</div>
-								</div>
-
-								<p class="text-sm leading-relaxed text-[var(--text-secondary)] sm:text-base">
-									{mod.summaryRu}
-								</p>
-
-								<!-- 3 SLG-style Feature Pills with Colored Square Markers -->
-								<div class="mt-6 space-y-2.5">
-									{#each mod.capabilities as cap (cap)}
-										<div
-											class="flex items-start gap-3 border border-[var(--border-hairline)] bg-[var(--bg-primary)]/70 px-4 py-3 text-sm text-[var(--text-primary)]"
-										>
-											<span
-												class="mt-1.5 inline-block h-2 w-2 shrink-0"
-												style="background-color: {mod.accentColor};"
-											></span>
-											<span>{cap}</span>
-										</div>
-									{/each}
-								</div>
-
-								<div class="mt-5 flex flex-wrap gap-2">
-									{#each mod.protocols as proto (proto)}
-										<span
-											class="font-mono-tech border border-[var(--border-hairline)] px-2.5 py-1 text-[10px] tracking-[0.1em] text-[var(--text-secondary)] uppercase"
-										>
-											{proto}
-										</span>
-									{/each}
+										<span>Проверить модуль в живом демо ↑</span>
+									</a>
 								</div>
 							</div>
 
-							<!-- Embedded Live Schematic -->
-							<div class="relative z-10 flex flex-col justify-between p-5 sm:p-8 lg:col-span-5">
-								<div class="border" style="border-color: {mod.accentColor};">
-									<ModuleSchematicPreview type={mod.previewType} accentColor={mod.accentColor} />
-								</div>
-
-								<div class="font-mono-tech mt-5 grid grid-cols-3 border border-[var(--border-hairline)] bg-[var(--bg-primary)]/80 text-[10px]">
-									<div class="border-r border-[var(--border-hairline)] p-3">
-										<span class="block text-[var(--text-muted)]">НАГРУЗКА</span>
-										<span class="mt-0.5 block font-semibold text-[var(--text-primary)]">
-											{mod.architectureSpec.throughput}
-										</span>
-									</div>
-									<div class="border-r border-[var(--border-hairline)] p-3">
-										<span class="block text-[var(--text-muted)]">ТОЧНОСТЬ</span>
-										<span class="mt-0.5 block font-semibold text-[var(--text-primary)]">
-											{mod.architectureSpec.determinism}
-										</span>
-									</div>
-									<div class="p-3">
-										<span class="block text-[var(--text-muted)]">КОНТУР</span>
-										<span class="mt-0.5 block font-semibold text-[var(--text-primary)]">
-											{mod.architectureSpec.deployment}
-										</span>
-									</div>
+							<div class="lg:col-span-5">
+								<div class="border" style="border-color: {mod.color};">
+									<ModuleSchematicPreview type={mod.previewType} accentColor={mod.color} />
 								</div>
 							</div>
 						</div>
 					{/if}
-				</article>
+				</div>
 			{/each}
 		</div>
 	</div>
-
-	<!-- Floating Cursor-Following Live SVG Preview (gsap.quickTo) -->
-	{#if isPointerFine}
-		<div
-			bind:this={previewEl}
-			aria-hidden="true"
-			class="pointer-events-none fixed left-0 top-0 z-[90] w-[356px] border-2 will-change-transform"
-			style="border-color: {hoveredModule?.accentColor ?? '#FF3B00'};"
-		>
-			{#if hoveredModule}
-				<ModuleSchematicPreview
-					type={hoveredModule.previewType}
-					accentColor={hoveredModule.accentColor}
-					compact
-				/>
-			{/if}
-		</div>
-	{/if}
 </section>

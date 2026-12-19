@@ -1,39 +1,35 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { systemState } from '#lib/stores/system.svelte.ts';
-	import { cursorHover } from '#lib/actions/cursorHover.ts';
+	import { plantStore } from '#lib/stores/plant.svelte.ts';
 
-	let stackMenuOpen = $state(false);
+	let mobileMenuOpen = $state(false);
+	let driversOpen = $state(false);
+
+	const isDemoPage = $derived(page.url.pathname.startsWith('/demo'));
 
 	const navItems = [
-		{ label: 'Демо-Завод', href: '#demo' },
-		{ label: 'Сейчас', href: '#now' },
-		{ label: 'Модули', href: '#modules' },
-		{ label: 'Конвейер', href: '#pipeline' },
-		{ label: 'Симулятор', href: '#architecture' },
-		{ label: 'Запуск', href: '#onboarding' },
-		{ label: 'FAQ', href: '#faq' }
+		{ label: 'Как это работает', href: '/#flow' },
+		{ label: '3D-Цех', href: '/#digital-twin' },
+		{ label: 'Рабочее демо', href: '/#demo' },
+		{ label: 'Модули', href: '/#modules' },
+		{ label: 'Окупаемость ROI', href: '/#roi' },
+		{ label: 'FAQ', href: '/#faq' }
 	] as const;
 
 	const driverCatalog = [
-		{ name: 'SIEMENS SINUMERIK', proto: 'OPC-UA / S7', count: '48 стоек' },
-		{ name: 'FANUC CNC', proto: 'FOCAS 2', count: '36 стоек' },
-		{ name: 'HEIDENHAIN', proto: 'DNC / LSV2', count: '19 стоек' },
-		{ name: 'BECKHOFF PLC', proto: 'ADS / MQTT', count: '24 контроллера' },
-		{ name: '1C:ERP / SAP', proto: 'REST / KAFKA', count: 'Двусторонний мост' },
-		{ name: 'УНИВЕРСАЛЬНЫЕ СТАНКИ', proto: 'MODBUS I/O', count: '15 модулей' }
+		{ name: 'SIEMENS SINUMERIK 840D / ONE', proto: 'OPC-UA Binary / S7', badge: 'ЧПУ 5-Axis' },
+		{ name: 'FANUC SERIES 0i / 31i', proto: 'FOCAS 2 Ethernet', badge: 'Токарно-фрезерные' },
+		{ name: 'KUKA KR C4 / KR C5', proto: 'PROFINET / OPC-UA', badge: 'Роботы сварки' },
+		{ name: 'BECKHOFF / SCHULER / TRUMPF', proto: 'EtherCAT / ADS / MTConnect', badge: 'Прессы и лазеры' },
+		{ name: 'УНИВЕРСАЛЬНЫЕ СТАНКИ БЕЗ ЧПУ', proto: 'Modbus TCP + токовые датчики', badge: 'Ретрофит за 1 день' },
+		{ name: '1C:ERP УП 2.5 / КА2 / SAP', proto: 'REST API / Webhooks / Kafka', badge: 'Двусторонний обмен' }
 	] as const;
-
-	function navigate(e: MouseEvent, href: string): void {
-		e.preventDefault();
-		stackMenuOpen = false;
-		systemState.scrollToTarget(href, -56);
-	}
 </script>
 
 <header
-	class="fixed inset-x-0 top-0 z-50 border-b border-[var(--border-hairline)] bg-[var(--bg-primary)]/94 backdrop-blur-sm transition-colors duration-250"
+	class="fixed inset-x-0 top-0 z-50 border-b border-[var(--border-hairline)] bg-[var(--bg-primary)]/95 backdrop-blur-md"
 >
-	<!-- 2px Signal Progress Hairline -->
 	<div class="pointer-events-none absolute inset-x-0 bottom-0 h-[2px]">
 		<div
 			class="h-full origin-left bg-[var(--accent)] transition-transform duration-75"
@@ -42,137 +38,159 @@
 	</div>
 
 	<div class="mx-auto flex h-14 max-w-[1680px] items-center justify-between px-4 lg:px-8">
-		<!-- Left: Pixel Mark + Clean Russian Nav -->
+		<!-- Brand + Main Navigation -->
 		<div class="flex items-center gap-6 lg:gap-8">
-			<a
-				href="#hero"
-				onclick={(e) => navigate(e, '#hero')}
-				use:cursorHover={{ label: '[ НАВЕРХ ]', variant: 'action' }}
-				class="font-pixel flex items-start gap-1 text-xl font-bold tracking-[0.04em] uppercase transition-opacity hover:opacity-80"
-			>
-				<span>PROMSYS</span>
-				<span class="font-mono-tech text-[10px] font-bold text-[var(--accent)]">®</span>
+			<a href="/" class="flex items-center gap-2.5">
+				<span class="flex h-7 w-7 items-center justify-center bg-[var(--accent)] font-industrial text-sm font-extrabold text-white">
+					P
+				</span>
+				<div class="leading-none">
+					<span class="font-industrial text-lg font-extrabold tracking-tight text-[var(--text-primary)] uppercase">
+						PROMSYS
+					</span>
+					<span class="font-mono-tech ml-1.5 hidden text-[10px] font-semibold text-[var(--text-muted)] sm:inline">
+						MES · APS · WMS
+					</span>
+				</div>
 			</a>
 
-			<nav aria-label="Основная навигация" class="hidden items-center gap-5 lg:flex">
-				<button
-					type="button"
-					onclick={() => (stackMenuOpen = !stackMenuOpen)}
-					aria-expanded={stackMenuOpen}
-					use:cursorHover={{ label: '[ ДРАЙВЕРЫ ]', variant: 'inspect' }}
-					class="font-mono-tech flex items-center gap-1.5 text-xs text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
-				>
-					<span>Оборудование</span>
-					<span class="text-[var(--accent)] font-bold">{stackMenuOpen ? '×' : '+'}</span>
-				</button>
-
-				{#each navItems as item (item.href)}
+			{#if isDemoPage}
+				<div class="flex items-center gap-3">
 					<a
-						href={item.href}
-						onclick={(e) => navigate(e, item.href)}
-						use:cursorHover={{ label: `[ ${item.label.toUpperCase()} ]`, variant: 'inspect' }}
-						class="font-mono-tech text-xs text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+						href="/"
+						class="font-mono-tech border border-[var(--border-hairline)] px-3 py-1 text-xs text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
 					>
-						{item.label}
+						← На главную страницу
 					</a>
-				{/each}
-			</nav>
+					<span class="font-mono-tech hidden text-xs font-bold text-emerald-400 md:inline">
+						● ПОЛНОЭКРАННЫЙ ПУЛЬТ ДИСПЕТЧЕРА PROMSYS OS (GO CORE)
+					</span>
+				</div>
+			{:else}
+				<nav aria-label="Основная навигация" class="hidden items-center gap-5 xl:flex">
+					{#each navItems as item (item.href)}
+						<a
+							href={item.href}
+							class="font-mono-tech text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+						>
+							{item.label}
+						</a>
+					{/each}
+					<button
+						type="button"
+						onclick={() => (driversOpen = !driversOpen)}
+						class="font-mono-tech flex items-center gap-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+					>
+						<span>Оборудование</span>
+						<span class="text-[var(--accent)] font-bold">{driversOpen ? '×' : '+'}</span>
+					</button>
+				</nav>
+			{/if}
 		</div>
 
-		<!-- Right: Direct Telegram / Phone + Live OEE + Polarity Toggle + Stepped Cream CTA -->
-		<div class="flex items-center gap-3 sm:gap-4">
-			<a
-				href="https://t.me/promsys_uz"
-				target="_blank"
-				rel="noreferrer"
-				use:cursorHover={{ label: '[ TELEGRAM ]', variant: 'action' }}
-				class="font-mono-tech hidden items-center gap-1.5 text-xs text-[var(--text-secondary)] transition-colors hover:text-[var(--accent)] xl:flex"
-			>
-				<span class="text-[var(--accent)]">TG:</span>
-				<span>@promsys_uz</span>
-			</a>
+		<!-- Live Go Status + Contacts + Actions -->
+		<div class="flex items-center gap-2.5 sm:gap-3.5">
+			<div class="font-mono-tech hidden items-center gap-2 border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-400 md:flex">
+				<span class="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+				<span>OEE {plantStore.snapshot.kpis.plantOee}%</span>
+			</div>
 
 			<a
 				href="tel:+998771176696"
-				use:cursorHover={{ label: '[ ПОЗВОНИТЬ ]', variant: 'action' }}
-				class="font-mono-tech hidden items-center gap-1.5 text-xs text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] md:flex"
+				class="font-mono-tech hidden text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] 2xl:inline"
 			>
-				<span>+998 (77) 117-66-96</span>
+				+998 (77) 117-66-96
 			</a>
 
-			<div
-				class="font-mono-tech hidden items-center gap-2 text-[11px] tracking-[0.08em] text-[var(--text-secondary)] uppercase sm:flex"
-			>
-				<span class="signal-pulse inline-block h-2 w-2 bg-[var(--accent)]"></span>
-				<span>OEE <strong class="text-[var(--text-primary)]">94.8%</strong></span>
-			</div>
+			{#if !isDemoPage}
+				<a
+					href="/demo"
+					class="font-mono-tech hidden items-center gap-1.5 border border-[var(--accent)] bg-[var(--accent)]/12 px-3 py-1.5 text-xs font-bold text-[var(--accent)] uppercase transition-colors hover:bg-[var(--accent)] hover:text-white sm:inline-flex"
+				>
+					<span>Пульт Демо</span>
+					<span>↗</span>
+				</a>
+			{/if}
 
 			<button
 				type="button"
 				onclick={() => systemState.toggleTheme()}
-				use:cursorHover={{ label: '[ ИНВЕРСИЯ ]', variant: 'action' }}
-				aria-label="Переключить светлую и темную тему"
-				class="font-mono-tech flex items-center gap-1.5 border border-[var(--border-hairline)] px-2.5 py-1.5 text-[10px] font-semibold tracking-[0.1em] uppercase transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
+				aria-label="Переключить тему оформления"
+				class="font-mono-tech border border-[var(--border-hairline)] px-2.5 py-1.5 text-[10px] font-semibold text-[var(--text-secondary)] uppercase hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
 			>
-				<span
-					class="inline-block h-2 w-2 border border-current"
-					class:bg-current={systemState.theme === 'dark'}
-				></span>
-				<span>{systemState.theme === 'dark' ? 'DARK' : 'LIGHT'}</span>
+				{systemState.theme === 'dark' ? 'Светлая' : 'Тёмная'}
 			</button>
 
 			<button
 				type="button"
-				onclick={() => {
-					stackMenuOpen = false;
-					systemState.openDispatchModal();
-				}}
-				use:cursorHover={{ label: '[ ПИЛОТ ]', variant: 'schedule' }}
-				class="btn-stepped font-mono-tech inline-flex items-center gap-1.5 bg-[var(--bg-inverted)] px-4 py-2 text-xs font-bold tracking-[0.04em] text-[var(--text-inverted)] transition-colors hover:bg-[var(--accent)] hover:text-[#F4F2EC]"
+				onclick={() => systemState.openDispatchModal()}
+				class="font-mono-tech bg-[var(--bg-inverted)] px-3.5 py-1.5 text-xs font-bold text-[var(--text-inverted)] uppercase transition-colors hover:bg-[var(--accent)] hover:text-white"
 			>
-				<span>Пилот</span>
-				<span aria-hidden="true">↗</span>
+				Пилот на заводе
 			</button>
+
+			{#if !isDemoPage}
+				<button
+					type="button"
+					onclick={() => (mobileMenuOpen = !mobileMenuOpen)}
+					aria-label="Меню"
+					class="border border-[var(--border-hairline)] px-2.5 py-1.5 font-mono-tech text-xs xl:hidden"
+				>
+					{mobileMenuOpen ? '×' : '☰'}
+				</button>
+			{/if}
 		</div>
 	</div>
 
-	<!-- SLG-inspired Mega-Dropdown: Supported CNC / PLC / ERP Matrix -->
-	{#if stackMenuOpen}
-		<div
-			class="border-t border-[var(--border-hairline)] bg-[var(--bg-deep)]/98 shadow-none backdrop-blur-md"
-		>
-			<div class="mx-auto max-w-[1680px] px-4 py-6 lg:px-8">
-				<div class="mb-4 flex items-center justify-between">
-					<div class="font-mono-tech text-[11px] tracking-[0.14em] text-[var(--accent)] uppercase">
-						// ПОДКЛЮЧАЕМОЕ ОБОРУДОВАНИЕ И ПРОТОКОЛЫ ИЗ КОРОБКИ
-					</div>
-					<button
-						type="button"
-						onclick={() => (stackMenuOpen = false)}
-						class="font-mono-tech text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-					>
-						[ ЗАКРЫТЬ × ]
+	<!-- Supported CNC / PLC / ERP Matrix Dropdown -->
+	{#if driversOpen && !isDemoPage}
+		<div class="border-t border-[var(--border-hairline)] bg-[var(--bg-deep)] px-4 py-5 lg:px-8">
+			<div class="mx-auto max-w-[1680px]">
+				<div class="mb-3 flex items-center justify-between font-mono-tech text-xs">
+					<span class="font-bold text-[var(--accent)] uppercase">
+						Подключаемые контроллеры ЧПУ, ПЛК и учётные системы из коробки
+					</span>
+					<button type="button" onclick={() => (driversOpen = false)} class="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+						[ Закрыть × ]
 					</button>
 				</div>
-				<div class="grid grid-cols-1 border-t border-l border-[var(--border-hairline)] sm:grid-cols-2 lg:grid-cols-3">
+				<div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
 					{#each driverCatalog as drv (drv.name)}
-						<button
-							type="button"
-							onclick={(e) => navigate(e, '#modules')}
-							class="group flex items-center justify-between border-r border-b border-[var(--border-hairline)] p-4 text-left transition-colors hover:bg-[var(--bg-elevated)]"
-						>
+						<div class="flex items-center justify-between border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3.5">
 							<div>
-								<div class="font-industrial text-base font-bold tracking-[0.02em] group-hover:text-[var(--accent)]">
-									{drv.name}
-								</div>
-								<div class="font-mono-tech mt-1 text-[11px] text-[var(--text-muted)]">{drv.proto}</div>
+								<div class="font-industrial text-sm font-bold text-[var(--text-primary)]">{drv.name}</div>
+								<div class="font-mono-tech mt-0.5 text-[11px] text-[var(--text-muted)]">{drv.proto}</div>
 							</div>
-							<span class="font-mono-tech text-xs font-semibold text-[var(--accent)]">
-								{drv.count}
+							<span class="font-mono-tech border border-[var(--border-hairline)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+								{drv.badge}
 							</span>
-						</button>
+						</div>
 					{/each}
 				</div>
+			</div>
+		</div>
+	{/if}
+
+	<!-- Mobile Navigation Drawer -->
+	{#if mobileMenuOpen && !isDemoPage}
+		<div class="border-t border-[var(--border-hairline)] bg-[var(--bg-deep)] px-4 py-4 xl:hidden">
+			<div class="flex flex-col gap-2 font-mono-tech text-xs">
+				{#each navItems as item (item.href)}
+					<a
+						href={item.href}
+						onclick={() => (mobileMenuOpen = false)}
+						class="border-b border-[var(--border-hairline)] py-2 text-[var(--text-primary)]"
+					>
+						{item.label}
+					</a>
+				{/each}
+				<a
+					href="/demo"
+					onclick={() => (mobileMenuOpen = false)}
+					class="mt-1 bg-[var(--accent)] py-2.5 text-center font-bold text-white uppercase"
+				>
+					Открыть полноэкранное демо (/demo) ↗
+				</a>
 			</div>
 		</div>
 	{/if}

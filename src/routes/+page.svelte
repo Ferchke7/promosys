@@ -1,24 +1,17 @@
 <script lang="ts">
-	import Factory3DBackground from '#lib/components/Factory3DBackground.svelte';
-	import FactoryEcosystemSandbox from '#lib/components/FactoryEcosystemSandbox.svelte';
 	import HeroSection from '#lib/components/HeroSection.svelte';
-	import ScrollScrambleStatement from '#lib/components/ScrollScrambleStatement.svelte';
-	import KineticTelemetryMarquee from '#lib/components/KineticTelemetryMarquee.svelte';
-	import LivePlantBento from '#lib/components/LivePlantBento.svelte';
+	import ClearFactoryFlowSection from '#lib/components/ClearFactoryFlowSection.svelte';
+	import Factory3DStudioSection from '#lib/components/Factory3DStudioSection.svelte';
+	import PromsysLiveWorkbench from '#lib/components/PromsysLiveWorkbench.svelte';
 	import InteractiveModulesList from '#lib/components/InteractiveModulesList.svelte';
-	import PinnedProcessPipeline from '#lib/components/PinnedProcessPipeline.svelte';
-	import TelemetryArchitectureSection from '#lib/components/TelemetryArchitectureSection.svelte';
+	import RoiAndOnboardingSection from '#lib/components/RoiAndOnboardingSection.svelte';
 	import FooterSection from '#lib/components/FooterSection.svelte';
 </script>
 
-<Factory3DBackground />
-
 <HeroSection />
-<ScrollScrambleStatement />
-<KineticTelemetryMarquee />
-<LivePlantBento />
-<FactoryEcosystemSandbox />
+<ClearFactoryFlowSection />
+<Factory3DStudioSection />
+<PromsysLiveWorkbench />
 <InteractiveModulesList />
-<PinnedProcessPipeline />
-<TelemetryArchitectureSection />
+<RoiAndOnboardingSection />
 <FooterSection />

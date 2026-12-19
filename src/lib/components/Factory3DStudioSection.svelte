@@ -1,260 +1,438 @@
 <script lang="ts">
+	import { browser } from '$app/env';
+	import { onMount, onDestroy } from 'svelte';
+	import { CAMERA_PRESETS, FactorySceneManager } from '#lib/three/factoryScene.ts';
 	import { factory3d } from '#lib/stores/factory3d.svelte.ts';
-	import { FACTORY_HOTSPOTS } from '#lib/three/factoryScene.js';
+	import { plantStore } from '#lib/stores/plant.svelte.ts';
 	import { systemState } from '#lib/stores/system.svelte.ts';
 
-	let isDragging = $state(false);
-	let startX = 0;
-	let startY = 0;
+	interface Props {
+		embedded?: boolean;
+	}
 
-	function onPointerDown(e: PointerEvent) {
-		// Do not initiate drag or capture pointer when clicking buttons or interactive overlays
-		if ((e.target as HTMLElement).closest('button, a, input, select, textarea, [data-interactive]')) {
-			return;
+	let { embedded = false }: Props = $props();
+
+	let containerEl = $state<HTMLDivElement | null>(null);
+	let canvasEl = $state<HTMLCanvasElement | null>(null);
+	let inspectorOpen = $state(true);
+
+	onMount(() => {
+		if (!browser || !containerEl || !canvasEl) return;
+		const mgr = new FactorySceneManager(containerEl, canvasEl);
+		mgr.onMachineSelect = (id) => {
+			plantStore.selectedMachineId = id;
+			inspectorOpen = true;
+		};
+		factory3d.setManager(mgr);
+		mgr.syncFromPlant(plantStore.snapshot.machines, plantStore.snapshot.agvs);
+	});
+
+	onDestroy(() => {
+		factory3d.manager?.dispose();
+		factory3d.setManager(null);
+	});
+
+	// Live sync Go backend state -> 3D Digital Twin beacons, sparks, and thermal heatmap
+	$effect(() => {
+		const machines = plantStore.snapshot.machines;
+		const agvs = plantStore.snapshot.agvs;
+		if (factory3d.manager && machines.length > 0) {
+			factory3d.manager.syncFromPlant(machines, agvs);
 		}
-		isDragging = true;
-		startX = e.clientX;
-		startY = e.clientY;
-		factory3d.setStudioMode(true);
-		try {
-			(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-		} catch {}
-	}
+	});
 
-	function onPointerMove(e: PointerEvent) {
-		if (!isDragging || !factory3d.manager) return;
-		const dx = e.clientX - startX;
-		const dy = e.clientY - startY;
-		startX = e.clientX;
-		startY = e.clientY;
-		factory3d.manager.rotateBy(dx, dy);
-	}
-
-	function onPointerUp(e: PointerEvent) {
-		if (!isDragging) return;
-		isDragging = false;
-		try {
-			(e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
-		} catch {}
-	}
-
-	function onWheel(e: WheelEvent) {
-		if ((e.target as HTMLElement).closest('.overflow-y-auto, textarea, input')) return;
-		e.preventDefault();
-		factory3d.zoom(e.deltaY * 0.004);
-	}
+	const selectedMachine = $derived(plantStore.selectedMachine);
 </script>
 
 <section
-	id="factory-3d"
-	class="relative z-10 min-h-screen border-t border-[var(--border-hairline)] bg-transparent py-20 lg:py-28"
+	id="digital-twin"
+	class={embedded
+		? 'relative w-full'
+		: 'relative border-b border-[var(--border-hairline)] bg-[var(--bg-primary)] py-16 lg:py-24'}
 >
-	<div class="mx-auto max-w-[1680px] px-4 lg:px-8">
-		<!-- Section Header -->
-		<div class="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-[var(--border-hairline)] pb-8">
-			<div>
-				<div class="font-mono-tech flex items-center gap-3 text-xs tracking-[0.16em] text-[var(--accent)] uppercase">
-					<span class="signal-pulse inline-block h-2 w-2 rounded-full bg-[var(--accent)]"></span>
-					<span>05 // ЦИФРОВОЙ ДВОЙНИК · ИНДУСТРИАЛЬНЫЙ КОМПЛЕКС</span>
+	<div class={embedded ? 'w-full' : 'mx-auto max-w-[1680px] px-4 lg:px-8'}>
+		{#if !embedded}
+			<div class="mb-8 flex flex-col justify-between gap-6 border-b border-[var(--border-hairline)] pb-7 lg:flex-row lg:items-end">
+				<div>
+					<div class="font-mono-tech flex items-center gap-2.5 text-xs tracking-[0.14em] text-[var(--accent)] uppercase">
+						<span class="signal-pulse inline-block h-2 w-2 rounded-full bg-[var(--accent)]"></span>
+						<span>3D ЦИФРОВОЙ ДВОЙНИК ЦЕХА · СИНХРОНИЗАЦИЯ С GO SCADA В РЕАЛЬНОМ ВРЕМЕНИ</span>
+					</div>
+					<h2 class="font-industrial mt-2.5 text-3xl font-extrabold tracking-tight text-[var(--text-primary)] uppercase sm:text-5xl">
+						РЕАЛЬНЫЙ ПРОМЫШЛЕННЫЙ ЦЕХ В 3D
+					</h2>
 				</div>
-				<h2
-					class="font-industrial mt-3 text-3xl font-extrabold uppercase tracking-tight text-[var(--text-primary)] sm:text-5xl lg:text-6xl"
-				>
-					ИНТЕРАКТИВНЫЙ 3D-ЗАВОД PROMSYS
-				</h2>
+				<p class="max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">
+					Интерактивная инженерная модель производственного корпуса: станки ЧПУ 5-Axis, сварочные роботы KUKA, прессовая линия, мостовой кран 25Т, высотный автосклад WMS и тележки AGV. Кликните на любой станок прямо в 3D-сцене — управляйте им через живой Go-сервер.
+				</p>
 			</div>
-			<div class="font-mono-tech max-w-md text-xs leading-relaxed text-[var(--text-secondary)]">
-				Цифровой двойник промышленного комплекса: зажимайте <span class="text-[var(--text-primary)] font-semibold">ЛКМ для 3D-вращения 360°</span>, <span class="text-[var(--text-primary)] font-semibold">колесо мыши для зума</span>. Включайте <span class="text-[var(--text-primary)] font-semibold">Взрыв-схему</span> для осмотра цехов или кликайте на объекты.
-			</div>
-		</div>
+		{/if}
 
-		<!-- 3D Interactive Stage Area -->
-		<div
-			class="relative mt-8 min-h-[580px] sm:min-h-[720px] w-full overflow-hidden border border-[rgba(244,242,236,0.22)] bg-transparent shadow-2xl cursor-grab active:cursor-grabbing select-none"
-			role="region"
-			aria-label="Интерактивная 3D модель промышленного завода PROMSYS"
-			onpointerdown={onPointerDown}
-			onpointermove={onPointerMove}
-			onpointerup={onPointerUp}
-			onpointercancel={onPointerUp}
-			onwheel={onWheel}
-		>
-			<!-- Grid Overlay Guidelines -->
-			<div
-				aria-hidden="true"
-				class="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,rgba(255,255,255,0.03)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.03)_1px,transparent_1px)] bg-[size:40px_40px]"
-			></div>
-
-			<!-- Soft vignette along edges to ensure UI text readability -->
-			<div
-				aria-hidden="true"
-				class="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_60%,rgba(7,7,9,0.5)_100%)]"
-			></div>
-
-			<!-- Top Status Bar inside Stage -->
-			<div
-				class="pointer-events-none absolute top-4 left-4 right-4 z-20 flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono tracking-[0.12em] text-[rgba(244,242,236,0.65)] uppercase"
-			>
-				<div class="flex items-center gap-3 bg-[#070709]/80 px-3 py-1.5 border border-[rgba(244,242,236,0.1)]">
-					<span class="inline-block h-2 w-2 rounded-full bg-[#00e5ff] animate-ping"></span>
-					<span class="text-[#F4F2EC] font-bold">PROMSYS PLANT // 142 СТАНКА В ЕДИНОЙ ШИНЕ ДАННЫХ</span>
-				</div>
-				<div class="hidden sm:flex items-center gap-4 bg-[#070709]/80 px-3 py-1.5 border border-[rgba(244,242,236,0.1)]">
-					<span>ТАКТ: <b class="text-[#FF3B00]">1.42s</b></span>
-					<span>ВЫХОД ГОДНЫХ: <b class="text-[#F4F2EC]">99.8%</b></span>
-					<span>OEE: <b class="text-[#00e5ff]">96.8%</b></span>
-				</div>
-			</div>
-
-			<!-- Interactive 3D Hotspot Badges floating in stage -->
-			<div class="pointer-events-none absolute inset-0 z-20">
-				{#each FACTORY_HOTSPOTS as hotspot}
-					{@const coords = factory3d.hotspotScreenCoords[hotspot.id]}
-					{#if coords && coords.visible}
-						<div
-							style="left: {coords.x}px; top: {coords.y}px;"
-							class="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 transition-transform duration-200 hover:scale-110"
-						>
-							<button
-								type="button"
-								onclick={() => factory3d.selectHotspot(hotspot)}
-								class="group flex items-center gap-2 rounded-full border border-[rgba(244,242,236,0.25)] bg-[#070709]/90 px-2.5 py-1 text-[11px] font-mono font-bold text-[#F4F2EC] shadow-lg backdrop-blur-md transition-all hover:border-[#FF3B00] hover:bg-[#FF3B00]"
-								class:border-[#FF3B00]={factory3d.selectedHotspot?.id === hotspot.id}
-								class:bg-[#FF3B00]={factory3d.selectedHotspot?.id === hotspot.id}
-							>
-								<span
-									class="inline-block h-2 w-2 rounded-full bg-[#FF3B00] group-hover:bg-[#F4F2EC]"
-									class:bg-[#F4F2EC]={factory3d.selectedHotspot?.id === hotspot.id}
-								></span>
-								<span>{hotspot.num}</span>
-								<span class="hidden md:inline font-normal text-[10px] text-[rgba(244,242,236,0.8)] group-hover:text-[#F4F2EC]">
-									{hotspot.title.split(' ')[0]}
-								</span>
-							</button>
-						</div>
-					{/if}
+		<!-- Camera Zone Quick-Jump Bar -->
+		<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+			<div class="flex flex-wrap items-center gap-1.5">
+				{#each CAMERA_PRESETS as preset (preset.id)}
+					{@const active = factory3d.activePresetId === preset.id}
+					<button
+						type="button"
+						onclick={() => {
+							factory3d.selectPreset(preset);
+							if (preset.machineId) {
+								plantStore.selectedMachineId = preset.machineId;
+								inspectorOpen = true;
+							}
+						}}
+						class={`font-mono-tech flex items-center gap-2 border px-3 py-1.5 text-[11px] font-semibold transition-all ${
+							active
+								? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+								: 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+						}`}
+					>
+						<span class={active ? 'text-white/80' : 'text-[var(--accent)]'}>{preset.num}</span>
+						<span>{preset.title}</span>
+					</button>
 				{/each}
 			</div>
 
-			<!-- Selected Hotspot Detail Card (High-tech overlay) -->
-			{#if factory3d.selectedHotspot}
-				{@const spot = factory3d.selectedHotspot}
-				<div
-					class="pointer-events-auto absolute top-16 right-4 z-30 w-[92%] max-w-sm border border-[rgba(244,242,236,0.18)] bg-[#070709]/95 p-6 shadow-2xl backdrop-blur-xl sm:top-16 sm:right-6 animate-in fade-in slide-in-from-right-4 duration-300"
-				>
-					<div class="flex items-start justify-between gap-4 border-b border-[rgba(244,242,236,0.1)] pb-4">
-						<div>
-							<div class="font-mono text-[10px] tracking-[0.16em] text-[#FF3B00] uppercase">
-								{spot.num} // {spot.category}
-							</div>
-							<h3 class="font-industrial mt-1 text-xl font-bold uppercase text-[#F4F2EC]">
-								{spot.title}
-							</h3>
-							<p class="font-mono mt-1 text-[11px] text-[rgba(244,242,236,0.6)]">
-								{spot.subtitle}
-							</p>
-						</div>
-						<button
-							type="button"
-							onclick={() => factory3d.selectHotspot(null)}
-							class="text-[rgba(244,242,236,0.5)] hover:text-[#FF3B00] font-mono text-base font-bold p-1"
-							aria-label="Закрыть карточку"
-						>
-							✕
-						</button>
-					</div>
+			<div class="font-mono-tech hidden items-center gap-2 text-[11px] text-[var(--text-muted)] xl:flex">
+				<span>ЛКМ: вращение 360°</span>
+				<span>·</span>
+				<span>ПКМ: панорама</span>
+				<span>·</span>
+				<span>Колесо: зум</span>
+			</div>
+		</div>
 
-					<p class="mt-4 text-xs leading-relaxed text-[rgba(244,242,236,0.75)]">
-						{spot.description}
-					</p>
+		<!-- Main 3D WebGL Digital Twin Stage -->
+		<div
+			bind:this={containerEl}
+			data-lenis-prevent
+			class={`relative w-full overflow-hidden border border-[var(--border-strong)] bg-[#090c10] shadow-2xl select-none ${
+				embedded ? 'h-[540px] sm:h-[620px]' : 'h-[560px] sm:h-[680px]'
+			}`}
+		>
+			<canvas bind:this={canvasEl} class="block h-full w-full cursor-grab active:cursor-grabbing"></canvas>
 
-					<!-- Specs grid -->
-					<div class="mt-4 grid grid-cols-2 gap-2 border-t border-[rgba(244,242,236,0.1)] pt-3 font-mono text-[10px]">
-						{#each spot.specs as spec}
-							<div class="bg-[rgba(255,255,255,0.03)] p-2 border border-[rgba(244,242,236,0.06)]">
-								<div class="text-[rgba(244,242,236,0.45)] uppercase">{spec.label}</div>
-								<div class="mt-0.5 font-bold text-[#F4F2EC]">{spec.value}</div>
-							</div>
-						{/each}
-					</div>
+			<!-- Top Live Plant Telemetry Bar inside Viewport -->
+			<div class="pointer-events-none absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 font-mono-tech text-[11px]">
+				<div class="flex flex-wrap items-center gap-3 border border-white/12 bg-[#090c10]/88 px-3.5 py-2 text-[#f4f2ec] backdrop-blur-md">
+					<span class="flex items-center gap-2 font-bold text-emerald-400">
+						<span class="h-2 w-2 rounded-full bg-emerald-400 animate-pulse"></span>
+						<span>GO ENGINE LIVE</span>
+					</span>
+					<span class="text-white/25">|</span>
+					<span>OEE: <strong class="text-sky-400">{plantStore.snapshot.kpis.plantOee}%</strong></span>
+					<span class="hidden sm:inline">В РАБОТЕ: <strong class="text-white">{plantStore.snapshot.kpis.machinesRunning}/{plantStore.snapshot.kpis.machinesTotal}</strong></span>
+					{#if plantStore.snapshot.kpis.machinesFault > 0}
+						<span class="bg-red-500/25 border border-red-500 px-2 py-0.5 font-bold text-red-300 animate-pulse">
+							АВАРИЯ: {plantStore.snapshot.kpis.machinesFault} СТ.
+						</span>
+					{/if}
+					<span class="hidden md:inline text-white/60">МОЩНОСТЬ: <strong class="text-amber-300">{plantStore.snapshot.kpis.totalPowerKw} кВт</strong></span>
+				</div>
 
-					<div class="mt-5 flex gap-2">
-						<button
-							type="button"
-							onclick={() => systemState.openDispatchModal()}
-							class="w-full bg-[#FF3B00] px-4 py-2 text-center text-xs font-bold tracking-[0.08em] text-[#F4F2EC] uppercase transition-colors hover:bg-[#e03400]"
-						>
-							Заказать пилот для узла ↗
-						</button>
-						<button
-							type="button"
-							onclick={() => factory3d.resetView()}
-							class="border border-[rgba(244,242,236,0.2)] px-3 py-2 text-xs font-mono text-[rgba(244,242,236,0.7)] hover:text-[#F4F2EC] hover:border-[#F4F2EC]"
-							title="Сброс вида"
-						>
-							↺
-						</button>
-					</div>
+				<div class="pointer-events-auto flex items-center gap-1.5 border border-white/12 bg-[#090c10]/88 p-1 backdrop-blur-md">
+					<button
+						type="button"
+						onclick={() => factory3d.setShaderMode('pbr')}
+						class={`px-2.5 py-1 text-[10px] font-bold uppercase transition-colors ${
+							factory3d.shaderMode === 'pbr'
+								? 'bg-[var(--accent)] text-white'
+								: 'text-white/70 hover:text-white'
+						}`}
+					>
+						PBR Цех
+					</button>
+					<button
+						type="button"
+						onclick={() => factory3d.setShaderMode('heatmap')}
+						class={`px-2.5 py-1 text-[10px] font-bold uppercase transition-colors ${
+							factory3d.shaderMode === 'heatmap'
+								? 'bg-amber-500 text-black'
+								: 'text-white/70 hover:text-white'
+						}`}
+					>
+						Теплокарта нагрузки
+					</button>
+					<button
+						type="button"
+						onclick={() => factory3d.setShaderMode('wireframe')}
+						class={`px-2.5 py-1 text-[10px] font-bold uppercase transition-colors ${
+							factory3d.shaderMode === 'wireframe'
+								? 'bg-sky-500 text-black'
+								: 'text-white/70 hover:text-white'
+						}`}
+					>
+						CAD Сетка
+					</button>
+				</div>
+			</div>
+
+			<!-- Floating 3D Machine Status Pins synced to real Go Machines -->
+			{#if factory3d.showPins}
+				<div class="pointer-events-none absolute inset-0 z-10">
+					{#each plantStore.snapshot.machines as m (m.id)}
+						{@const pin = factory3d.pins[m.id]}
+						{@const isSelected = selectedMachine?.id === m.id}
+						{#if pin && pin.visible}
+							<button
+								type="button"
+								style="left: {pin.x}px; top: {pin.y}px;"
+								onclick={() => {
+									plantStore.selectedMachineId = m.id;
+									inspectorOpen = true;
+									factory3d.focusMachine(m.id);
+								}}
+								class={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex items-center gap-1.5 border px-2 py-0.5 font-mono-tech text-[10px] font-bold shadow-lg backdrop-blur-md transition-transform hover:scale-110 ${
+									m.status === 'FAULT'
+										? 'border-red-500 bg-red-950/95 text-red-200 animate-bounce'
+										: isSelected
+											? 'border-[var(--accent)] bg-[var(--accent)] text-white scale-105'
+											: m.status === 'SETUP'
+												? 'border-amber-400/70 bg-[#090c10]/90 text-amber-200'
+												: 'border-white/20 bg-[#090c10]/85 text-white/90 hover:border-sky-400'
+								}`}
+							>
+								<span
+									class={`h-1.5 w-1.5 rounded-full ${
+										m.status === 'FAULT'
+											? 'bg-red-400'
+											: m.status === 'SETUP'
+												? 'bg-amber-400'
+												: 'bg-emerald-400'
+									}`}
+								></span>
+								<span>{m.id}</span>
+								<span class="hidden sm:inline text-[9px] opacity-75">{m.oee}%</span>
+							</button>
+						{/if}
+					{/each}
 				</div>
 			{/if}
 
-			<!-- Bottom Dock: Control Mode Buttons -->
-			<div
-				class="pointer-events-none absolute bottom-4 left-4 right-4 z-20 flex flex-wrap items-center justify-between gap-3 font-mono text-xs"
-			>
-				<!-- Mode Toggles -->
-				<div class="pointer-events-auto flex flex-wrap items-center gap-2">
+			<!-- Right Live Machine Telemetry & Control Inspector -->
+			{#if selectedMachine && inspectorOpen}
+				<aside
+					data-lenis-prevent
+					class="pointer-events-auto absolute top-16 right-3 bottom-16 z-20 flex w-[92%] max-w-[350px] flex-col justify-between overflow-y-auto border border-white/16 bg-[#0b0f16]/94 p-4 text-[#f4f2ec] shadow-2xl backdrop-blur-xl"
+				>
+					<div>
+						<div class="flex items-start justify-between gap-2 border-b border-white/10 pb-3">
+							<div>
+								<div class="flex items-center gap-2 font-mono-tech text-[10px] uppercase">
+									<span
+										class={`px-1.5 py-0.5 font-bold ${
+											selectedMachine.status === 'FAULT'
+												? 'bg-red-500 text-white'
+												: selectedMachine.status === 'SETUP'
+													? 'bg-amber-400 text-black'
+													: 'bg-emerald-500 text-black'
+										}`}
+									>
+										{selectedMachine.status === 'FAULT'
+											? 'АВАРИЯ ПЛК'
+											: selectedMachine.status === 'SETUP'
+												? 'НАЛАДКА'
+												: 'В РАБОТЕ'}
+									</span>
+									<span class="text-white/55">{selectedMachine.id} · {selectedMachine.ipAddress}</span>
+								</div>
+								<h3 class="font-industrial mt-1.5 text-base font-bold text-white uppercase">
+									{selectedMachine.name}
+								</h3>
+								<div class="font-mono-tech text-[11px] text-sky-400">
+									{selectedMachine.brand} · {selectedMachine.protocol}
+								</div>
+							</div>
+							<button
+								type="button"
+								onclick={() => (inspectorOpen = false)}
+								class="border border-white/15 px-2 py-0.5 font-mono-tech text-xs text-white/60 hover:border-white hover:text-white"
+								aria-label="Свернуть панель станка"
+							>
+								×
+							</button>
+						</div>
+
+						{#if selectedMachine.status === 'FAULT' && selectedMachine.faultReason}
+							<div class="mt-3 border border-red-500/60 bg-red-500/15 p-2.5 font-mono-tech text-[11px] text-red-200">
+								<strong class="block text-red-400 uppercase">Причина останова:</strong>
+								{selectedMachine.faultReason}
+							</div>
+						{/if}
+
+						<!-- Live Telemetry Grid from Go SCADA -->
+						<div class="mt-3 grid grid-cols-2 gap-1.5 font-mono-tech text-[11px]">
+							<div class="border border-white/10 bg-white/[0.03] p-2">
+								<div class="text-[9px] text-white/45 uppercase">Шпиндель / Привод</div>
+								<div class="mt-0.5 font-bold text-white">
+									{selectedMachine.spindleRpm > 0
+										? `${selectedMachine.spindleRpm.toLocaleString()} об/мин`
+										: `${selectedMachine.feedRateMmMin} мм/мин`}
+								</div>
+							</div>
+							<div class="border border-white/10 bg-white/[0.03] p-2">
+								<div class="text-[9px] text-white/45 uppercase">Нагрузка / Ток</div>
+								<div class="mt-0.5 font-bold text-sky-300">
+									{selectedMachine.spindleLoadPct}% · {selectedMachine.motorCurrentA}A
+								</div>
+							</div>
+							<div class="border border-white/10 bg-white/[0.03] p-2">
+								<div class="text-[9px] text-white/45 uppercase">Вибрация / Темп.</div>
+								<div class="mt-0.5 font-bold text-white">
+									{selectedMachine.vibrationMmS} мм/с · {selectedMachine.temperatureC}°C
+								</div>
+							</div>
+							<div class="border border-white/10 bg-white/[0.03] p-2">
+								<div class="text-[9px] text-white/45 uppercase">Износ / OEE</div>
+								<div class="mt-0.5 font-bold text-emerald-400">
+									{selectedMachine.toolWearPct}% · OEE {selectedMachine.oee}%
+								</div>
+							</div>
+						</div>
+
+						<!-- Active Order & Operator on this Machine -->
+						<div class="mt-3 border border-white/10 bg-white/[0.02] p-2.5 font-mono-tech text-[11px]">
+							<div class="flex items-center justify-between text-[10px] text-white/50 uppercase">
+								<span>Текущее задание MES</span>
+								<span class="text-[var(--accent)] font-bold">{selectedMachine.currentOrderId} · Оп.{selectedMachine.currentOpCode}</span>
+							</div>
+							<div class="mt-1 font-sans text-xs font-semibold text-white">
+								{selectedMachine.currentProduct}
+							</div>
+							<div class="mt-1 flex items-center justify-between text-[10px] text-white/60">
+								<span>Оператор: {selectedMachine.operatorName}</span>
+								<span>Смена: {selectedMachine.partsShift} шт</span>
+							</div>
+						</div>
+					</div>
+
+					<!-- Direct Live Go Backend Controls right from the 3D Twin! -->
+					<div class="mt-3 space-y-1.5 border-t border-white/10 pt-3 font-mono-tech text-[11px]">
+						<div class="text-[9px] tracking-wider text-white/45 uppercase">
+							Живое управление через Go-сервер:
+						</div>
+						<div class="grid grid-cols-2 gap-1.5">
+							<button
+								type="button"
+								onclick={() =>
+									plantStore.mesAction({
+										machineId: selectedMachine.id,
+										action: 'REPORT_GOOD',
+										qty: 10
+									})}
+								class="border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-2 font-bold text-emerald-300 transition-colors hover:bg-emerald-500 hover:text-black"
+							>
+								+10 годных дет.
+							</button>
+							<button
+								type="button"
+								onclick={() => plantStore.toggleFault(selectedMachine.id)}
+								class={`border px-2.5 py-2 font-bold transition-colors ${
+									selectedMachine.status === 'FAULT'
+										? 'border-sky-400 bg-sky-500 text-black hover:bg-sky-400'
+										: 'border-red-500/60 bg-red-500/15 text-red-300 hover:bg-red-500 hover:text-white'
+								}`}
+							>
+								{selectedMachine.status === 'FAULT' ? '✓ Ввести в строй' : '⚠ Сбой ПЛК'}
+							</button>
+							<button
+								type="button"
+								onclick={() =>
+									plantStore.mesAction({
+										machineId: selectedMachine.id,
+										action: 'REPLACE_TOOL'
+									})}
+								class="border border-white/15 bg-white/5 px-2.5 py-1.5 text-white/80 hover:border-white hover:text-white"
+							>
+								Смена пластины
+							</button>
+							<button
+								type="button"
+								onclick={() =>
+									plantStore.wmsAction({
+										action: 'DISPATCH_AGV',
+										cellId: 'RAW-A01',
+										targetMachine: selectedMachine.id
+									})}
+								class="border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-amber-300 hover:bg-amber-500 hover:text-black"
+							>
+								Подать AGV
+							</button>
+						</div>
+					</div>
+				</aside>
+			{:else if selectedMachine}
+				<button
+					type="button"
+					onclick={() => (inspectorOpen = true)}
+					class="pointer-events-auto absolute top-16 right-3 z-20 border border-white/20 bg-[#0b0f16]/90 px-3 py-2 font-mono-tech text-xs font-bold text-white backdrop-blur-md hover:border-[var(--accent)]"
+				>
+					Панель станка {selectedMachine.id} ←
+				</button>
+			{/if}
+
+			<!-- Bottom Viewport Controls Dock -->
+			<div class="pointer-events-none absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 font-mono-tech text-[11px]">
+				<div class="pointer-events-auto flex flex-wrap items-center gap-1.5">
 					<button
 						type="button"
 						onclick={() => factory3d.toggleKinematics()}
-						class="flex items-center gap-2 border px-3 py-1.5 tracking-[0.08em] uppercase transition-all backdrop-blur-md {factory3d.isKinematics ? 'border-[#FF3B00] bg-[#FF3B00]/25 text-[#F4F2EC]' : 'border-[rgba(244,242,236,0.18)] bg-[#070709]/85 text-[rgba(244,242,236,0.7)]'}"
+						class={`border px-3 py-1.5 font-semibold backdrop-blur-md transition-colors ${
+							factory3d.isKinematics
+								? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-200'
+								: 'border-white/15 bg-[#090c10]/85 text-white/70'
+						}`}
 					>
-						<span>{factory3d.isKinematics ? '▶' : '⏸'}</span>
-						<span>Кинематика {factory3d.isKinematics ? 'ВКЛ' : 'ПАУЗА'}</span>
+						{factory3d.isKinematics ? '▶ Кинематика ВКЛ' : '⏸ Пауза'}
 					</button>
-
 					<button
 						type="button"
-						onclick={() => factory3d.toggleExplode()}
-						class="flex items-center gap-2 border px-3 py-1.5 tracking-[0.08em] uppercase transition-all backdrop-blur-md {factory3d.isExploded ? 'border-[#00e5ff] bg-[#00e5ff]/25 text-[#F4F2EC]' : 'border-[rgba(244,242,236,0.18)] bg-[#070709]/85 text-[rgba(244,242,236,0.7)]'}"
+						onclick={() => factory3d.toggleRoof()}
+						class={`border px-3 py-1.5 font-semibold backdrop-blur-md transition-colors ${
+							!factory3d.isRoofCutaway
+								? 'border-sky-400 bg-sky-500/20 text-sky-200'
+								: 'border-white/15 bg-[#090c10]/85 text-white/70 hover:text-white'
+						}`}
 					>
-						<span>⤢</span>
-						<span>Взрыв-схема</span>
+						{factory3d.isRoofCutaway ? 'Показать фермы крыши' : 'Скрыть крышу (разрез)'}
 					</button>
-
 					<button
 						type="button"
-						onclick={() => factory3d.toggleXRay()}
-						class="flex items-center gap-2 border px-3 py-1.5 tracking-[0.08em] uppercase transition-all backdrop-blur-md {factory3d.isXRay ? 'border-[#00e5ff] bg-[#00e5ff]/25 text-[#00e5ff]' : 'border-[rgba(244,242,236,0.18)] bg-[#070709]/85 text-[rgba(244,242,236,0.7)]'}"
+						onclick={() => (factory3d.showPins = !factory3d.showPins)}
+						class="hidden sm:inline-block border border-white/15 bg-[#090c10]/85 px-3 py-1.5 text-white/75 backdrop-blur-md hover:text-white"
 					>
-						<span>⬡</span>
-						<span>Рентген / Wireframe</span>
+						{factory3d.showPins ? 'Метки станков: ВКЛ' : 'Метки станков: ВЫКЛ'}
 					</button>
-
 					<button
 						type="button"
 						onclick={() => factory3d.toggleAutoRotate()}
-						class="hidden sm:flex items-center gap-2 border px-3 py-1.5 tracking-[0.08em] uppercase transition-all backdrop-blur-md {factory3d.isAutoRotate ? 'border-[#FF3B00] bg-[#FF3B00]/25 text-[#F4F2EC]' : 'border-[rgba(244,242,236,0.18)] bg-[#070709]/85 text-[rgba(244,242,236,0.7)]'}"
+						class={`hidden md:inline-block border px-3 py-1.5 backdrop-blur-md ${
+							factory3d.isAutoRotate
+								? 'border-[var(--accent)] bg-[var(--accent)]/25 text-white'
+								: 'border-white/15 bg-[#090c10]/85 text-white/70 hover:text-white'
+						}`}
 					>
-						<span>↻</span>
-						<span>Обзор 360°</span>
+						↻ Облёт 360°
 					</button>
 				</div>
 
-				<!-- Zoom and Reset Buttons -->
-				<div class="pointer-events-auto flex items-center gap-2">
+				<div class="pointer-events-auto flex items-center gap-1.5">
+					<span class="hidden lg:inline border border-white/10 bg-[#090c10]/85 px-2.5 py-1.5 text-[10px] text-white/55">
+						GLB: {factory3d.telemetry.loadedGlbs}/4 · {factory3d.telemetry.fps} FPS
+					</span>
 					<button
 						type="button"
-						onclick={() => factory3d.zoom(-1.2)}
-						class="border border-[rgba(244,242,236,0.18)] bg-[#070709]/85 px-3 py-1.5 font-bold text-[#F4F2EC] hover:border-[#FF3B00] hover:text-[#FF3B00]"
+						onclick={() => factory3d.zoom(-3.2)}
+						class="border border-white/15 bg-[#090c10]/85 px-2.5 py-1.5 font-bold text-white hover:border-[var(--accent)]"
 						aria-label="Приблизить"
 					>
 						+
 					</button>
 					<button
 						type="button"
-						onclick={() => factory3d.zoom(1.2)}
-						class="border border-[rgba(244,242,236,0.18)] bg-[#070709]/85 px-3 py-1.5 font-bold text-[#F4F2EC] hover:border-[#FF3B00] hover:text-[#FF3B00]"
+						onclick={() => factory3d.zoom(3.2)}
+						class="border border-white/15 bg-[#090c10]/85 px-2.5 py-1.5 font-bold text-white hover:border-[var(--accent)]"
 						aria-label="Отдалить"
 					>
 						−
@@ -262,31 +440,20 @@
 					<button
 						type="button"
 						onclick={() => factory3d.resetView()}
-						class="border border-[rgba(244,242,236,0.18)] bg-[#070709]/85 px-3 py-1.5 tracking-[0.08em] uppercase text-[rgba(244,242,236,0.7)] hover:border-[#FF3B00] hover:text-[#F4F2EC]"
+						class="border border-white/15 bg-[#090c10]/85 px-3 py-1.5 text-white/80 hover:border-[var(--accent)] hover:text-white"
 					>
-						Сброс вида ↺
+						Сброс камеры ↺
 					</button>
+					{#if !embedded}
+						<a
+							href="/demo"
+							class="bg-[var(--accent)] px-3.5 py-1.5 font-bold text-white uppercase hover:brightness-110"
+						>
+							Открыть всю систему ↗
+						</a>
+					{/if}
 				</div>
 			</div>
-		</div>
-
-		<!-- Hotspot Quick Selector Pills -->
-		<div class="mt-6 flex flex-wrap items-center gap-2 font-mono text-xs">
-			<span class="text-[var(--text-muted)] text-[10px] tracking-[0.12em] uppercase mr-2">Объекты завода:</span>
-			{#each FACTORY_HOTSPOTS as spot}
-				<button
-					type="button"
-					onclick={() => factory3d.selectHotspot(spot)}
-					class="flex items-center gap-2 border px-3 py-1.5 transition-colors"
-					class:border-[var(--accent)]={factory3d.selectedHotspot?.id === spot.id}
-					class:text-[var(--accent)]={factory3d.selectedHotspot?.id === spot.id}
-					class:border-[var(--border-hairline)]={factory3d.selectedHotspot?.id !== spot.id}
-					class:text-[var(--text-secondary)]={factory3d.selectedHotspot?.id !== spot.id}
-				>
-					<span class="font-bold text-[10px] text-[var(--accent)]">{spot.num}</span>
-					<span>{spot.title}</span>
-				</button>
-			{/each}
 		</div>
 	</div>
 </section>

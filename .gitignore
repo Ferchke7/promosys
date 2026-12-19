@@ -12,6 +12,7 @@
 # Framework and build output
 /.svelte-kit/
 /build/
+/bin/
 /.next/
 /.vinext/
 /dist/

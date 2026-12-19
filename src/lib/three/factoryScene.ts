@@ -1,123 +1,105 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { AGVUnit, Machine } from '#lib/stores/plant.svelte.ts';
 
-export interface HotspotDef {
+export type ViewShaderMode = 'pbr' | 'heatmap' | 'wireframe';
+
+export interface CameraPreset {
 	id: string;
 	num: string;
 	title: string;
-	category: string;
 	subtitle: string;
-	position: [number, number, number];
-	cameraTarget: [number, number, number];
-	cameraPos: [number, number, number];
-	specs: { label: string; value: string }[];
-	description: string;
+	camPos: [number, number, number];
+	target: [number, number, number];
+	machineId?: string;
 }
 
-export const FACTORY_HOTSPOTS: HotspotDef[] = [
+export const CAMERA_PRESETS: CameraPreset[] = [
 	{
-		id: 'main-plant',
+		id: 'overview',
+		num: '00',
+		title: 'Общий вид цеха',
+		subtitle: 'Панорама пролётов А–Г, мостового крана и потоков AGV',
+		camPos: [21.5, 14.2, 19.5],
+		target: [0.5, 1.4, 0.0]
+	},
+	{
+		id: 'cnc-5ax',
 		num: '01',
-		title: 'Главный Производственный Корпус',
-		category: 'ЦЕХ СБОРКИ & АВТОМАТИЗАЦИЯ ЧПУ',
-		subtitle: 'Двухэтажный промышленный цех с центральной вентиляцией и MES-мониторингом',
-		position: [1.5, 3.8, 1.8],
-		cameraTarget: [1.5, 2.0, 1.0],
-		cameraPos: [7.5, 7.5, 9.5],
-		specs: [
-			{ label: 'Рабочие станки', value: '142 станка в единой шине' },
-			{ label: 'OEE цеха', value: '96.8% непрерывно' },
-			{ label: 'Мониторинг климата', value: 'SCADA HVAC / 21 ± 0.5 °C' },
-			{ label: 'Протокол ПЛК', value: 'OPC-UA / MQTT 1000 Гц' }
-		],
-		description:
-			'Центральный производственный блок предприятия. Включает линии роботизированной металлообработки, лазерные и сборочные ячейки. Система PROMSYS MES собирает телеметрию напрямую со станков ЧПУ, исключая бумажные отчеты и простои оборудования.'
+		title: 'Линия ЧПУ 5-Axis',
+		subtitle: 'DMG MORI, MAZAK и FANUC в единой шине OPC-UA',
+		camPos: [-3.5, 5.2, 6.2],
+		target: [-2.6, 1.3, -3.2],
+		machineId: 'CNC-01'
 	},
 	{
-		id: 'tower-plant',
+		id: 'robot-weld',
 		num: '02',
-		title: 'Технологическая Башня & Бункер',
-		category: 'СЫРЬЕВОЙ УЗЕЛ & ВЕРТИКАЛЬНАЯ ЗАГРУЗКА',
-		subtitle: '4-этажная башня смешивания компонентов с крытой переходной галереей',
-		position: [-6.5, 6.2, 1.2],
-		cameraTarget: [-6.5, 3.6, 1.0],
-		cameraPos: [-1.5, 9.0, 8.5],
-		specs: [
-			{ label: 'Высота башни', value: '28.5 метров' },
-			{ label: 'Бункерная емкость', value: '450 тонн сырья' },
-			{ label: 'Переходная галерея', value: 'Пневмоподача в главный цех' },
-			{ label: 'Точность дозирования', value: '± 0.05% рецептуры' }
-		],
-		description:
-			'Вертикальный технологический комплекс предварительной подготовки сырья. Оснащен ступенчатой системой охлаждения и закрытым воздушным переходом (Skybridge) во второй этаж основного цеха для беспылевой транспортировки партий.'
+		title: 'Роботизированная сварка KUKA',
+		subtitle: 'Ячейка автоматической сварки и сборки с защитным контуром',
+		camPos: [11.8, 5.6, 6.6],
+		target: [5.4, 1.5, -0.4],
+		machineId: 'WELD-01'
 	},
 	{
-		id: 'silo-park',
+		id: 'stamping',
 		num: '03',
-		title: 'Силосный Парк & Хранилище Прекурсоров',
-		category: 'СЫРЬЕВОЙ БУФЕР WMS & РЕЗЕРВУАРЫ',
-		subtitle: 'Сдвоенные емкости высокой емкости с решетчатой эстакадой',
-		position: [-1.2, 5.0, -3.2],
-		cameraTarget: [-1.2, 2.6, -3.2],
-		cameraPos: [4.2, 7.8, 3.0],
-		specs: [
-			{ label: 'Общий объем парка', value: '2 × 1200 м³' },
-			{ label: 'Контроль уровня WMS', value: 'Ультразвуковые радары 24/7' },
-			{ label: 'Среда хранения', value: 'Азотная подушка N2' },
-			{ label: 'Скорость выгрузки', value: '60 м³/час' }
-		],
-		description:
-			'Магистральный парк хранения сыпучих и жидких компонентов. Датчики уровня, давления и влажности интегрированы в модуль PROMSYS WMS, автоматически рассчитывая остатки и заказывая партии сырья без участия человека.'
+		title: 'Лазерный раскрой и прессы',
+		subtitle: 'TRUMPF Fiber & штамповочный конвейер SCHULER 400T',
+		camPos: [-14.2, 5.8, 7.8],
+		target: [-9.2, 1.3, 0.2],
+		machineId: 'LASER-01'
 	},
 	{
-		id: 'logistics-hub',
+		id: 'qms-cmm',
 		num: '04',
-		title: 'Логистический Узел & Автопарк',
-		category: 'ОТГРУЗКА ГОТОВОЙ ПРОДУКЦИИ & WMS',
-		subtitle: 'Кольцевая подъездная трасса, пандусы погрузки и трекинг еврофур',
-		position: [7.8, 1.8, 0.5],
-		cameraTarget: [6.0, 0.8, 0.5],
-		cameraPos: [13.0, 5.2, 6.0],
-		specs: [
-			{ label: 'Оборот склада', value: '18 автопоездов в сутки' },
-			{ label: 'Время погрузки фуры', value: '14.2 минуты' },
-			{ label: 'Контроль веса', value: 'Автоматические тензовесы' },
-			{ label: 'Маркировка упаковок', value: 'DataMatrix / RFID' }
-		],
-		description:
-			'Транспортно-логистический контур завода с выделенной кольцевой автодорогой. Модуль диспетчеризации PROMSYS управляет тайм-слотами погрузки, связывает данные накладных с MES и синхронизирует движение транспорта.'
+		title: 'Чистая зона ОТК / КИМ ZEISS',
+		subtitle: 'Термоконстантный бокс 3D-контроля геометрии деталей',
+		camPos: [6.8, 4.6, 10.2],
+		target: [1.8, 1.2, 3.6],
+		machineId: 'CMM-01'
 	},
 	{
-		id: 'power-substation',
+		id: 'wms-asrs',
 		num: '05',
-		title: 'Трансформаторная Подстанция & Энергоблок',
-		category: 'ЭНЕРГОМЕНЕДЖМЕНТ & БЕЗОПАСНОСТЬ',
-		subtitle: 'Высоковольтный распределительный пункт 110/10 кВ с кабельными эстакадами',
-		position: [-8.2, 2.2, 7.5],
-		cameraTarget: [-8.2, 1.0, 7.5],
-		cameraPos: [-3.5, 4.5, 13.5],
-		specs: [
-			{ label: 'Установленная мощность', value: '16.5 МВА' },
-			{ label: 'Учет электроэнергии', value: 'АСКУЭ / телеметрия кВт·ч' },
-			{ label: 'Время АВР', value: '< 25 мс бесперебойно' },
-			{ label: 'Кабельные эстакады', value: 'Питание всех очередей завода' }
-		],
-		description:
-			'Сердце энергоснабжения промышленного комплекса. Модуль энергоменеджмента PROMSYS сопоставляет пиковые нагрузки станков с тарифами, оптимизируя график работы цехов и снижая затраты на электричество до 22%.'
+		title: 'Высотный склад WMS AS/RS',
+		subtitle: '5-ярусный автоматический склад с краном-штабелёром',
+		camPos: [17.8, 7.2, 8.8],
+		target: [10.6, 2.8, -1.8],
+		machineId: 'ASRS-01'
 	}
 ];
 
-// Compatibility alias
-export const BATTERY_HOTSPOTS = FACTORY_HOTSPOTS;
-
 export interface SceneTelemetry {
 	camAzimuth: number;
-	camFov: number;
 	camElev: number;
 	fps: number;
-	oee: number;
-	activeAxes: number;
+	loadedGlbs: number;
+	mode: ViewShaderMode;
+}
+
+interface MachineRig {
+	id: string;
+	position: THREE.Vector3;
+	root: THREE.Group;
+	hitBox: THREE.Mesh;
+	redLamp: THREE.MeshStandardMaterial;
+	amberLamp: THREE.MeshStandardMaterial;
+	greenLamp: THREE.MeshStandardMaterial;
+	floorRingMat: THREE.MeshBasicMaterial;
+	movingPart?: THREE.Object3D;
+	weldLight?: THREE.PointLight;
 	status: string;
+	loadPct: number;
+	tempC: number;
+}
+
+interface AGVRig {
+	group: THREE.Group;
+	curve: THREE.CatmullRomCurve3;
+	progress: number;
+	beaconMat: THREE.MeshStandardMaterial;
 }
 
 export class FactorySceneManager {
@@ -128,1228 +110,1462 @@ export class FactorySceneManager {
 	private renderer!: THREE.WebGLRenderer;
 	private controls!: OrbitControls;
 
-	// Factory Complex Root Groups
-	private rootGroup!: THREE.Group;
-	private mainBuildingGroup!: THREE.Group;
-	private towerBuildingGroup!: THREE.Group;
-	private skybridgeGroup!: THREE.Group;
-	private silosGroup!: THREE.Group;
-	private substationGroup!: THREE.Group;
-	private pipesGroup!: THREE.Group;
-	private roadTrafficGroup!: THREE.Group;
-	private vegetationGroup!: THREE.Group;
+	private rootGroup = new THREE.Group();
+	private roofGroup = new THREE.Group();
+	private craneBridge = new THREE.Group();
+	private craneTrolley = new THREE.Group();
+	private stackerCarriage = new THREE.Group();
+	private cmmBridge = new THREE.Group();
+	private conveyorWorkpieces: { mesh: THREE.Mesh; offset: number }[] = [];
+	private sparkSystem?: THREE.Points;
+	private sparkVelocities: Float32Array = new Float32Array(0);
 
-	// Moving Semi-Truck
-	private truckGroup!: THREE.Group;
-	private truckWheels: THREE.Mesh[] = [];
-	private truckCurve!: THREE.CatmullRomCurve3;
-	private truckProgress: number = 0;
+	private machineRigs = new Map<string, MachineRig>();
+	private agvRigs: AGVRig[] = [];
+	private mixers: THREE.AnimationMixer[] = [];
+	private defaultMaterials = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+	private wireframeMat!: THREE.MeshBasicMaterial;
 
-	// Rotating Roof Turbines
-	private roofTurbines: THREE.Mesh[] = [];
+	private raycaster = new THREE.Raycaster();
+	private pointerDownPos = { x: 0, y: 0 };
 
-	// Exploded View Elements
-	private explodeElements: {
-		object: THREE.Object3D;
-		basePos: THREE.Vector3;
-		targetOffset: THREE.Vector3;
-	}[] = [];
+	private camAnim: {
+		active: boolean;
+		fromPos: THREE.Vector3;
+		toPos: THREE.Vector3;
+		fromTarget: THREE.Vector3;
+		toTarget: THREE.Vector3;
+		t: number;
+	} = {
+		active: false,
+		fromPos: new THREE.Vector3(),
+		toPos: new THREE.Vector3(),
+		fromTarget: new THREE.Vector3(),
+		toTarget: new THREE.Vector3(),
+		t: 0
+	};
 
-	// Materials for X-Ray toggle
-	private defaultMaterials: Map<THREE.Mesh, THREE.Material | THREE.Material[]> = new Map();
-	private wireframeMaterials: Map<THREE.Mesh, THREE.MeshBasicMaterial> = new Map();
+	public isKinematicsActive = true;
+	public isRoofCutaway = true;
+	public isAutoRotate = false;
+	public shaderMode: ViewShaderMode = 'pbr';
+	public loadedGlbCount = 0;
 
-	// Modes & State
-	public isInteractiveMode: boolean = false;
-	public isKinematicsActive: boolean = true;
-	public isExploded: boolean = false;
-	public isXRay: boolean = false;
-	public isAutoRotate: boolean = false;
-
-	private explodeProgress: number = 0;
-	private targetExplode: number = 0;
-
-	// Isometric Camera Setup (Angle matching Reference Image)
-	private defaultCamPos = new THREE.Vector3(22.0, 17.5, 22.0);
-	private defaultLookAt = new THREE.Vector3(0, 2.2, 0);
-	private currentCamPos = new THREE.Vector3(22.0, 17.5, 22.0);
-	private targetCamPos = new THREE.Vector3(22.0, 17.5, 22.0);
-	private currentLookAt = new THREE.Vector3(0, 2.2, 0);
-	private targetLookAt = new THREE.Vector3(0, 2.2, 0);
-	private targetFov = 28;
-
-	// Telemetry
+	private roofTargetY = 5.5;
 	private frameCount = 0;
-	private lastFpsUpdate = 0;
+	private lastFpsTime = 0;
 	private currentFps = 60;
-
-	// Callbacks
-	public onTelemetryUpdate?: (telemetry: SceneTelemetry) => void;
-	public onHotspotScreenPositions?: (
-		positions: { id: string; x: number; y: number; visible: boolean }[]
-	) => void;
-
-	private isDisposed = false;
-	private reqId: number | null = null;
 	private clock = new THREE.Clock();
+	private reqId: number | null = null;
+	private isDisposed = false;
+
+	public onTelemetryUpdate?: (t: SceneTelemetry) => void;
+	public onMachinePinsUpdate?: (
+		pins: { id: string; x: number; y: number; visible: boolean }[]
+	) => void;
+	public onMachineSelect?: (machineId: string) => void;
 
 	constructor(container: HTMLElement, canvas: HTMLCanvasElement) {
 		this.container = container;
 		this.canvas = canvas;
-		this.initScene();
+		this.init();
 	}
 
-	private initScene() {
-		const width = this.container.clientWidth || window.innerWidth;
-		const height = this.container.clientHeight || window.innerHeight;
+	private init(): void {
+		const width = Math.max(320, this.container.clientWidth);
+		const height = Math.max(320, this.container.clientHeight);
 
-		// 1. Scene & Warm Architectural Environment
 		this.scene = new THREE.Scene();
-		// Warm studio atmospheric sky matching reference Image
-		this.scene.background = new THREE.Color(0xdce7eb);
-		this.scene.fog = new THREE.FogExp2(0xdce7eb, 0.012);
+		this.scene.background = new THREE.Color(0x090c10);
+		this.scene.fog = new THREE.FogExp2(0x090c10, 0.0155);
 
-		// 2. Camera (Low FOV 28° for Isometric Perspective)
-		this.camera = new THREE.PerspectiveCamera(this.targetFov, width / height, 0.1, 150);
-		this.camera.position.copy(this.currentCamPos);
-		this.camera.lookAt(this.currentLookAt);
+		this.camera = new THREE.PerspectiveCamera(36, width / height, 0.2, 140);
+		this.camera.position.set(21.5, 14.2, 19.5);
 
-		// 3. WebGL Renderer with Soft PCF Shadows
 		this.renderer = new THREE.WebGLRenderer({
 			canvas: this.canvas,
 			antialias: true,
-			powerPreference: 'high-performance',
-			alpha: false
+			powerPreference: 'high-performance'
 		});
 		this.renderer.setSize(width, height);
-		this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.0));
+		this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 		this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-		this.renderer.toneMappingExposure = 1.18;
+		this.renderer.toneMappingExposure = 1.16;
 		this.renderer.shadowMap.enabled = true;
 		this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-		// 4. OrbitControls for Free Pointer Dragging
+		this.wireframeMat = new THREE.MeshBasicMaterial({
+			color: 0x38bdf8,
+			wireframe: true,
+			transparent: true,
+			opacity: 0.55
+		});
+
 		this.controls = new OrbitControls(this.camera, this.canvas);
 		this.controls.enableDamping = true;
-		this.controls.dampingFactor = 0.06;
-		this.controls.minDistance = 6.0;
-		this.controls.maxDistance = 45.0;
-		this.controls.maxPolarAngle = Math.PI / 2 - 0.03;
-		this.controls.target.copy(this.currentLookAt);
-		this.controls.enabled = false;
+		this.controls.dampingFactor = 0.065;
+		this.controls.minDistance = 5.5;
+		this.controls.maxDistance = 42.0;
+		this.controls.maxPolarAngle = Math.PI / 2 - 0.04;
+		this.controls.target.set(0.5, 1.4, 0);
+		this.controls.update();
 
-		// 5. Lighting Setup
-		this.setupLighting();
+		this.buildEnvironmentReflections();
+		this.setupIndustrialLighting();
 
-		// 6. Build Factory Complex Elements
-		this.rootGroup = new THREE.Group();
 		this.scene.add(this.rootGroup);
+		this.buildEpoxyFactoryFloor();
+		this.buildSteelHallStructure();
+		this.buildOverheadBridgeCrane();
+		this.buildMezzanineControlRoom();
+		this.buildMachineWorkcells();
+		this.buildHighBayASRS();
+		this.buildCleanroomCMM();
+		this.buildAGVFleet();
+		this.buildWeldingSparkSystem();
+		void this.loadRealGLBModels();
 
-		this.setupGroundAndRoads();
-		this.buildMainFactoryBuilding();
-		this.buildTowerBuildingAndSkybridge();
-		this.buildSilosAndTanks();
-		this.buildElectricalSubstation();
-		this.buildPipelineNetwork();
-		this.buildTruckAndRoadTraffic();
-		this.buildVegetationAndPerimeter();
+		// Roof cutaway starts elevated so interior shopfloor is immediately clear & unobstructed
+		this.roofGroup.position.y = this.roofTargetY;
 
-		// 7. Event Listeners & Loop
-		window.addEventListener('resize', this.onWindowResize);
+		this.canvas.addEventListener('pointerdown', this.handlePointerDown);
+		this.canvas.addEventListener('pointerup', this.handlePointerUp);
+		window.addEventListener('resize', this.onResize);
+
 		this.animate();
 	}
 
-	private setupLighting() {
-		// Soft ambient skylight
-		const hemiLight = new THREE.HemisphereLight(0xffffff, 0x9cb0b8, 1.35);
-		this.scene.add(hemiLight);
+	// Procedural high-bay LED industrial reflection environment so steel & glass look authentic
+	private buildEnvironmentReflections(): void {
+		const pmrem = new THREE.PMREMGenerator(this.renderer);
+		const envScene = new THREE.Scene();
+		envScene.background = new THREE.Color(0x0f141c);
 
-		// Key sun light creating soft architectural shadows
-		const sunLight = new THREE.DirectionalLight(0xfffaf0, 2.4);
-		sunLight.position.set(24, 38, 22);
-		sunLight.castShadow = true;
-		sunLight.shadow.mapSize.width = 2048;
-		sunLight.shadow.mapSize.height = 2048;
-		sunLight.shadow.camera.near = 5;
-		sunLight.shadow.camera.far = 80;
-		sunLight.shadow.camera.left = -22;
-		sunLight.shadow.camera.right = 22;
-		sunLight.shadow.camera.top = 22;
-		sunLight.shadow.camera.bottom = -22;
-		sunLight.shadow.bias = -0.0003;
-		sunLight.shadow.radius = 3.2;
-		this.scene.add(sunLight);
+		const stripGeo = new THREE.PlaneGeometry(14, 1.4);
+		const stripCool = new THREE.MeshBasicMaterial({ color: 0xdbeafe, side: THREE.DoubleSide });
+		const stripWarm = new THREE.MeshBasicMaterial({ color: 0xfed7aa, side: THREE.DoubleSide });
 
-		// Fill directional light from opposite side
-		const fillLight = new THREE.DirectionalLight(0xb4d2de, 0.9);
-		fillLight.position.set(-20, 18, -16);
-		this.scene.add(fillLight);
+		for (let i = -2; i <= 2; i++) {
+			const strip = new THREE.Mesh(stripGeo, i % 2 === 0 ? stripCool : stripWarm);
+			strip.position.set(0, 12, i * 4.5);
+			strip.rotation.x = Math.PI / 2;
+			envScene.add(strip);
+		}
+
+		const sideGlow = new THREE.Mesh(
+			new THREE.PlaneGeometry(24, 6),
+			new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide })
+		);
+		sideGlow.position.set(-16, 5, 0);
+		sideGlow.rotation.y = Math.PI / 2;
+		envScene.add(sideGlow);
+
+		const envRT = pmrem.fromScene(envScene, 0.04);
+		this.scene.environment = envRT.texture;
+		pmrem.dispose();
 	}
 
-	// -------------------------------------------------------------
-	// 1. GROUND, ROADS, AND LAWNS
-	// -------------------------------------------------------------
-	private setupGroundAndRoads() {
-		// Base concrete ground
-		const groundGeo = new THREE.PlaneGeometry(70, 70);
-		const groundMat = new THREE.MeshStandardMaterial({
-			color: 0xd8e2e6,
-			roughness: 0.7,
+	private setupIndustrialLighting(): void {
+		const hemi = new THREE.HemisphereLight(0xdbeafe, 0x111827, 0.85);
+		this.scene.add(hemi);
+
+		const keyLight = new THREE.DirectionalLight(0xf8fafc, 2.15);
+		keyLight.position.set(18, 28, 16);
+		keyLight.castShadow = true;
+		keyLight.shadow.mapSize.set(2048, 2048);
+		keyLight.shadow.camera.near = 4;
+		keyLight.shadow.camera.far = 68;
+		keyLight.shadow.camera.left = -19;
+		keyLight.shadow.camera.right = 19;
+		keyLight.shadow.camera.top = 15;
+		keyLight.shadow.camera.bottom = -15;
+		keyLight.shadow.bias = -0.0004;
+		this.scene.add(keyLight);
+
+		const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.72);
+		rimLight.position.set(-20, 14, -14);
+		this.scene.add(rimLight);
+
+		const warmAccent = new THREE.DirectionalLight(0xf97316, 0.42);
+		warmAccent.position.set(14, 9, -12);
+		this.scene.add(warmAccent);
+	}
+
+	private createFloorTexture(): THREE.CanvasTexture {
+		const c = document.createElement('canvas');
+		c.width = 1024;
+		c.height = 1024;
+		const ctx = c.getContext('2d')!;
+
+		// Dark industrial quartz-epoxy concrete base
+		ctx.fillStyle = '#161b22';
+		ctx.fillRect(0, 0, 1024, 1024);
+
+		// Subtle aggregate speckle
+		for (let i = 0; i < 3500; i++) {
+			const x = (i * 73) % 1024;
+			const y = (i * 137) % 1024;
+			ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.022)' : 'rgba(0,0,0,0.08)';
+			ctx.fillRect(x, y, 2, 2);
+		}
+
+		// Concrete expansion joint grid
+		ctx.strokeStyle = 'rgba(255, 255, 255, 0.055)';
+		ctx.lineWidth = 2;
+		for (let g = 0; g <= 1024; g += 64) {
+			ctx.beginPath();
+			ctx.moveTo(g, 0);
+			ctx.lineTo(g, 1024);
+			ctx.stroke();
+			ctx.beginPath();
+			ctx.moveTo(0, g);
+			ctx.lineTo(1024, g);
+			ctx.stroke();
+		}
+
+		// Central main AGV logistics corridor safety yellow lines
+		ctx.strokeStyle = '#eab308';
+		ctx.lineWidth = 4;
+		ctx.strokeRect(86, 442, 852, 140);
+
+		ctx.setLineDash([18, 14]);
+		ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+		ctx.lineWidth = 3;
+		ctx.beginPath();
+		ctx.moveTo(100, 512);
+		ctx.lineTo(924, 512);
+		ctx.stroke();
+		ctx.setLineDash([]);
+
+		// Machine bay perimeter hazard boxes (North & South bays)
+		ctx.strokeStyle = 'rgba(245, 158, 11, 0.5)';
+		ctx.lineWidth = 3;
+		const bayRects = [
+			[140, 180, 560, 210],
+			[140, 634, 560, 210],
+			[730, 210, 200, 590]
+		];
+		for (const [bx, by, bw, bh] of bayRects) {
+			ctx.strokeRect(bx, by, bw, bh);
+		}
+
+		const tex = new THREE.CanvasTexture(c);
+		tex.colorSpace = THREE.SRGBColorSpace;
+		tex.anisotropy = 8;
+		return tex;
+	}
+
+	private buildEpoxyFactoryFloor(): void {
+		const floorTex = this.createFloorTexture();
+		const floorMat = new THREE.MeshStandardMaterial({
+			map: floorTex,
+			roughness: 0.36,
+			metalness: 0.16
+		});
+
+		const slab = new THREE.Mesh(new THREE.BoxGeometry(30, 0.35, 20), floorMat);
+		slab.position.set(0.6, -0.175, 0);
+		slab.receiveShadow = true;
+		this.rootGroup.add(slab);
+		this.trackMesh(slab);
+
+		// Subtle exterior dark tarmac apron
+		const apronMat = new THREE.MeshStandardMaterial({
+			color: 0x0b0e13,
+			roughness: 0.85,
 			metalness: 0.05
 		});
-		const ground = new THREE.Mesh(groundGeo, groundMat);
-		ground.rotation.x = -Math.PI / 2;
-		ground.receiveShadow = true;
-		this.rootGroup.add(ground);
-		this.registerMaterial(ground, groundMat);
-
-		// Green grass lawns around buildings
-		const grassMat = new THREE.MeshStandardMaterial({
-			color: 0x4fa858,
-			roughness: 0.75,
-			metalness: 0.02
-		});
-
-		// Front-right lawn
-		const lawn1 = new THREE.Mesh(new THREE.BoxGeometry(14, 0.1, 10), grassMat);
-		lawn1.position.set(2.0, 0.05, 7.5);
-		lawn1.receiveShadow = true;
-		this.rootGroup.add(lawn1);
-		this.registerMaterial(lawn1, grassMat);
-
-		// Left lawn near tower
-		const lawn2 = new THREE.Mesh(new THREE.BoxGeometry(7, 0.1, 12), grassMat);
-		lawn2.position.set(-8.5, 0.05, 1.0);
-		lawn2.receiveShadow = true;
-		this.rootGroup.add(lawn2);
-		this.registerMaterial(lawn2, grassMat);
-
-		// Rear lawn around silos
-		const lawn3 = new THREE.Mesh(new THREE.BoxGeometry(16, 0.1, 8), grassMat);
-		lawn3.position.set(0.0, 0.05, -5.5);
-		lawn3.receiveShadow = true;
-		this.rootGroup.add(lawn3);
-		this.registerMaterial(lawn3, grassMat);
-
-		// Asphalt Roadway curving around the factory complex
-		const roadMat = new THREE.MeshStandardMaterial({
-			color: 0x474d54,
-			roughness: 0.65,
-			metalness: 0.12
-		});
-
-		// Road segments
-		// Main front driveway
-		const roadFront = new THREE.Mesh(new THREE.BoxGeometry(26, 0.11, 3.4), roadMat);
-		roadFront.position.set(0, 0.055, 3.6);
-		roadFront.receiveShadow = true;
-		this.rootGroup.add(roadFront);
-		this.registerMaterial(roadFront, roadMat);
-
-		// Right side curved bypass road
-		const roadRight = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.11, 18), roadMat);
-		roadRight.position.set(10.5, 0.055, -2.5);
-		roadRight.receiveShadow = true;
-		this.rootGroup.add(roadRight);
-		this.registerMaterial(roadRight, roadMat);
-
-		// White road lane markings
-		const lineMat = new THREE.MeshBasicMaterial({ color: 0xf4f6f8 });
-		for (let i = -10; i <= 10; i += 2.5) {
-			const stripe = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.18), lineMat);
-			stripe.rotation.x = -Math.PI / 2;
-			stripe.position.set(i, 0.12, 3.6);
-			this.rootGroup.add(stripe);
-		}
-		for (let i = -9; i <= 4; i += 2.5) {
-			const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 1.2), lineMat);
-			stripe.rotation.x = -Math.PI / 2;
-			stripe.position.set(10.5, 0.12, i);
-			this.rootGroup.add(stripe);
-		}
+		const apron = new THREE.Mesh(new THREE.PlaneGeometry(110, 110), apronMat);
+		apron.rotation.x = -Math.PI / 2;
+		apron.position.y = -0.36;
+		this.rootGroup.add(apron);
 	}
 
-	// -------------------------------------------------------------
-	// 2. MAIN FACTORY PRODUCTION BUILDING (Front Center)
-	// -------------------------------------------------------------
-	private buildMainFactoryBuilding() {
-		this.mainBuildingGroup = new THREE.Group();
-		this.mainBuildingGroup.position.set(2.0, 0, 0.2);
-
-		const yellowMat = new THREE.MeshStandardMaterial({
-			color: 0xf5b324,
-			roughness: 0.35,
-			metalness: 0.1
+	private buildSteelHallStructure(): void {
+		const steelDark = new THREE.MeshStandardMaterial({
+			color: 0x262f3b,
+			roughness: 0.42,
+			metalness: 0.82
 		});
-		const blueMat = new THREE.MeshStandardMaterial({
-			color: 0x1f8eed,
-			roughness: 0.32,
-			metalness: 0.12
-		});
-		const roofMat = new THREE.MeshStandardMaterial({
-			color: 0x4a535c,
-			roughness: 0.55,
-			metalness: 0.15
-		});
-		const whiteMat = new THREE.MeshStandardMaterial({
-			color: 0xeef2f5,
-			roughness: 0.3,
-			metalness: 0.08
-		});
-		const glassMat = new THREE.MeshStandardMaterial({
-			color: 0x6ca5be,
-			roughness: 0.18,
-			metalness: 0.65
-		});
-
-		// Main Hall Structure (11.5m wide, 3.8m high, 5.8m deep)
-		const mainBody = new THREE.Mesh(new THREE.BoxGeometry(11.5, 3.8, 5.8), yellowMat);
-		mainBody.position.y = 1.9;
-		mainBody.castShadow = true;
-		mainBody.receiveShadow = true;
-		this.mainBuildingGroup.add(mainBody);
-		this.registerMaterial(mainBody, yellowMat);
-
-		// Blue Base Skirt Plinth
-		const baseSkirt = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.35, 5.9), blueMat);
-		baseSkirt.position.y = 0.175;
-		this.mainBuildingGroup.add(baseSkirt);
-		this.registerMaterial(baseSkirt, blueMat);
-
-		// Blue Top Roof Cornice
-		const topCornice = new THREE.Mesh(new THREE.BoxGeometry(11.65, 0.35, 5.95), blueMat);
-		topCornice.position.y = 3.8;
-		this.mainBuildingGroup.add(topCornice);
-		this.registerMaterial(topCornice, blueMat);
-
-		// Multi-pane Window Grids on Front Facade (5 large industrial window bays)
-		for (let i = 0; i < 5; i++) {
-			const xPos = -4.2 + i * 2.1;
-			// Blue window frame surround
-			const frame = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.6, 0.08), blueMat);
-			frame.position.set(xPos, 1.8, 2.92);
-			this.mainBuildingGroup.add(frame);
-
-			// Glass pane
-			const glass = new THREE.Mesh(new THREE.BoxGeometry(1.42, 2.42, 0.04), glassMat);
-			glass.position.set(xPos, 1.8, 2.95);
-			this.mainBuildingGroup.add(glass);
-
-			// White window mullions (3 horizontal, 2 vertical bars)
-			for (let h = -0.8; h <= 0.8; h += 0.55) {
-				const bar = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.04, 0.06), whiteMat);
-				bar.position.set(xPos, 1.8 + h, 2.96);
-				this.mainBuildingGroup.add(bar);
-			}
-			for (const v of [-0.35, 0.35]) {
-				const bar = new THREE.Mesh(new THREE.BoxGeometry(0.04, 2.42, 0.06), whiteMat);
-				bar.position.set(xPos + v, 1.8, 2.96);
-				this.mainBuildingGroup.add(bar);
-			}
-		}
-
-		// -------------------------------------------------------------
-		// Roof Structure & Mechanical Systems (Exploded Layer)
-		// -------------------------------------------------------------
-		const roofGroup = new THREE.Group();
-		roofGroup.position.set(0, 3.8, 0);
-
-		// Flat Roof Slab with Parapet Wall
-		const roofSlab = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.25, 5.7), roofMat);
-		roofSlab.position.y = 0.125;
-		roofSlab.castShadow = true;
-		roofGroup.add(roofSlab);
-		this.registerMaterial(roofSlab, roofMat);
-
-		// Central Raised Monitor Roof with Ventilation Louvers
-		const monitorRoof = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.6, 2.2), yellowMat);
-		monitorRoof.position.set(-1.2, 0.55, 0);
-		monitorRoof.castShadow = true;
-		roofGroup.add(monitorRoof);
-		this.registerMaterial(monitorRoof, yellowMat);
-
-		// Louver cooling slats on monitor roof
-		for (let i = -1.8; i <= 1.8; i += 0.25) {
-			const slat = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.15, 2.3), whiteMat);
-			slat.position.set(-1.2 + i, 0.9, 0);
-			roofGroup.add(slat);
-		}
-
-		// Roof Ventilation Cowls (Curved white ducts along the roof front)
-		for (let i = 0; i < 4; i++) {
-			const xPos = -3.2 + i * 2.1;
-			const ductCurve = new THREE.CurvePath<THREE.Vector3>();
-			ductCurve.add(new THREE.LineCurve3(new THREE.Vector3(xPos, 0.2, 1.6), new THREE.Vector3(xPos, 0.9, 1.6)));
-			ductCurve.add(new THREE.LineCurve3(new THREE.Vector3(xPos, 0.9, 1.6), new THREE.Vector3(xPos, 0.9, 2.2)));
-
-			const ductGeo = new THREE.TubeGeometry(ductCurve, 16, 0.18, 12, false);
-			const duct = new THREE.Mesh(ductGeo, whiteMat);
-			duct.castShadow = true;
-			roofGroup.add(duct);
-			this.registerMaterial(duct, whiteMat);
-
-			// Exhaust hood flange
-			const flange = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.24, 0.15, 16), whiteMat);
-			flange.rotation.x = Math.PI / 2;
-			flange.position.set(xPos, 0.9, 2.25);
-			roofGroup.add(flange);
-		}
-
-		// Circular Roof Turbine Ventilators
-		for (const zPos of [-1.2, 0.8]) {
-			for (const xPos of [2.2, 3.8]) {
-				const turbBase = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.35, 16), whiteMat);
-				turbBase.position.set(xPos, 0.35, zPos);
-				turbBase.castShadow = true;
-				roofGroup.add(turbBase);
-
-				const turbCap = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.22, 0.2, 16), roofMat);
-				turbCap.position.set(xPos, 0.6, zPos);
-				roofGroup.add(turbCap);
-				this.roofTurbines.push(turbCap);
-			}
-		}
-
-		this.mainBuildingGroup.add(roofGroup);
-
-		this.explodeElements.push({
-			object: roofGroup,
-			basePos: roofGroup.position.clone(),
-			targetOffset: new THREE.Vector3(0, 2.4, 0)
-		});
-
-		this.rootGroup.add(this.mainBuildingGroup);
-	}
-
-	// -------------------------------------------------------------
-	// 3. TALL TOWER BUILDING & SKYBRIDGE CORRIDOR (Left)
-	// -------------------------------------------------------------
-	private buildTowerBuildingAndSkybridge() {
-		this.towerBuildingGroup = new THREE.Group();
-		this.towerBuildingGroup.position.set(-6.2, 0, 0.2);
-
-		const yellowMat = new THREE.MeshStandardMaterial({
-			color: 0xf5b324,
-			roughness: 0.35,
-			metalness: 0.1
-		});
-		const blueMat = new THREE.MeshStandardMaterial({
-			color: 0x1f8eed,
-			roughness: 0.32,
-			metalness: 0.12
-		});
-		const whiteMat = new THREE.MeshStandardMaterial({
-			color: 0xeef2f5,
-			roughness: 0.3,
-			metalness: 0.08
-		});
-		const glassMat = new THREE.MeshStandardMaterial({
-			color: 0x6ca5be,
-			roughness: 0.18,
-			metalness: 0.65
-		});
-
-		// Tower Main Body (3.8m wide, 7.2m high, 4.4m deep)
-		const towerBody = new THREE.Mesh(new THREE.BoxGeometry(3.8, 7.2, 4.4), yellowMat);
-		towerBody.position.y = 3.6;
-		towerBody.castShadow = true;
-		towerBody.receiveShadow = true;
-		this.towerBuildingGroup.add(towerBody);
-		this.registerMaterial(towerBody, yellowMat);
-
-		// Blue base & middle horizontal bands
-		const tBase = new THREE.Mesh(new THREE.BoxGeometry(3.9, 0.4, 4.5), blueMat);
-		tBase.position.y = 0.2;
-		this.towerBuildingGroup.add(tBase);
-
-		const tMidBand = new THREE.Mesh(new THREE.BoxGeometry(3.9, 0.25, 4.5), blueMat);
-		tMidBand.position.y = 3.6;
-		this.towerBuildingGroup.add(tMidBand);
-
-		// Vertical tall multi-pane window bay on front facade
-		for (const xOff of [-0.9, 0.9]) {
-			const frame = new THREE.Mesh(new THREE.BoxGeometry(1.1, 5.2, 0.08), blueMat);
-			frame.position.set(xOff, 3.8, 2.22);
-			this.towerBuildingGroup.add(frame);
-
-			const glass = new THREE.Mesh(new THREE.BoxGeometry(0.95, 5.0, 0.04), glassMat);
-			glass.position.set(xOff, 3.8, 2.25);
-			this.towerBuildingGroup.add(glass);
-
-			// Horizontal window divisions
-			for (let h = -2.2; h <= 2.2; h += 0.8) {
-				const bar = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.05, 0.06), whiteMat);
-				bar.position.set(xOff, 3.8 + h, 2.26);
-				this.towerBuildingGroup.add(bar);
-			}
-		}
-
-		// Tower Stepped Top Structure with Louvers (Exploded Layer)
-		const towerTopGroup = new THREE.Group();
-		towerTopGroup.position.set(0, 7.2, 0);
-
-		const towerRoof = new THREE.Mesh(new THREE.BoxGeometry(3.85, 0.35, 4.45), blueMat);
-		towerRoof.position.y = 0.175;
-		towerTopGroup.add(towerRoof);
-
-		// Stepped cooling fin crowns
-		for (let i = 0; i < 4; i++) {
-			const w = 3.4 - i * 0.4;
-			const step = new THREE.Mesh(new THREE.BoxGeometry(w, 0.22, 3.8), yellowMat);
-			step.position.y = 0.45 + i * 0.22;
-			step.castShadow = true;
-			towerTopGroup.add(step);
-		}
-
-		this.towerBuildingGroup.add(towerTopGroup);
-
-		this.explodeElements.push({
-			object: towerTopGroup,
-			basePos: towerTopGroup.position.clone(),
-			targetOffset: new THREE.Vector3(0, 2.8, 0)
-		});
-
-		this.rootGroup.add(this.towerBuildingGroup);
-
-		// -------------------------------------------------------------
-		// Enclosed Skybridge (Connecting Tower to Main Building)
-		// -------------------------------------------------------------
-		this.skybridgeGroup = new THREE.Group();
-		this.skybridgeGroup.position.set(-4.0, 3.0, 0.2);
-
-		const bridgeBody = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.8, 1.8), yellowMat);
-		bridgeBody.castShadow = true;
-		bridgeBody.receiveShadow = true;
-		this.skybridgeGroup.add(bridgeBody);
-		this.registerMaterial(bridgeBody, yellowMat);
-
-		// Blue trim borders
-		const bridgeRoof = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.2, 1.85), blueMat);
-		bridgeRoof.position.y = 0.95;
-		this.skybridgeGroup.add(bridgeRoof);
-
-		const bridgeFloor = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.2, 1.85), blueMat);
-		bridgeFloor.position.y = -0.95;
-		this.skybridgeGroup.add(bridgeFloor);
-
-		// Horizontal ribbon window
-		const bGlass = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.65, 0.04), glassMat);
-		bGlass.position.set(0, 0, 0.92);
-		this.skybridgeGroup.add(bGlass);
-
-		this.rootGroup.add(this.skybridgeGroup);
-	}
-
-	// -------------------------------------------------------------
-	// 4. STORAGE SILOS & INDUSTRIAL HOPPERS (Rear)
-	// -------------------------------------------------------------
-	private buildSilosAndTanks() {
-		this.silosGroup = new THREE.Group();
-
-		const siloMat = new THREE.MeshStandardMaterial({
-			color: 0xdde4eb,
-			roughness: 0.35,
+		const hazardYellow = new THREE.MeshStandardMaterial({
+			color: 0xeab308,
+			roughness: 0.45,
 			metalness: 0.25
 		});
-		const siloSkirtMat = new THREE.MeshStandardMaterial({
-			color: 0x545d66,
-			roughness: 0.5,
-			metalness: 0.2
+		const pipeBlue = new THREE.MeshStandardMaterial({
+			color: 0x0284c7,
+			roughness: 0.32,
+			metalness: 0.55
 		});
-		const siloCapMat = new THREE.MeshStandardMaterial({
-			color: 0x7a848e,
-			roughness: 0.45,
-			metalness: 0.2
+		const busbarCopper = new THREE.MeshStandardMaterial({
+			color: 0xd97706,
+			roughness: 0.28,
+			metalness: 0.88
 		});
-		const whiteMat = new THREE.MeshStandardMaterial({
-			color: 0xeef2f5,
-			roughness: 0.3,
-			metalness: 0.08
+
+		// Structural H-columns along North (-9.4) and South (+9.4) walls
+		const xColumns = [-13.2, -7.8, -2.4, 3.0, 8.4, 13.8];
+		for (const x of xColumns) {
+			for (const z of [-9.4, 9.4]) {
+				const colGroup = new THREE.Group();
+				colGroup.position.set(x, 0, z);
+
+				const web = new THREE.Mesh(new THREE.BoxGeometry(0.28, 7.6, 0.36), steelDark);
+				web.position.y = 3.8;
+				web.castShadow = true;
+				colGroup.add(web);
+				this.trackMesh(web);
+
+				const guard = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.9, 0.5), hazardYellow);
+				guard.position.y = 0.45;
+				colGroup.add(guard);
+				this.trackMesh(guard);
+
+				this.rootGroup.add(colGroup);
+			}
+		}
+
+		// Crane runway girders along North & South at y = 6.2m
+		for (const z of [-9.1, 9.1]) {
+			const girder = new THREE.Mesh(new THREE.BoxGeometry(27.6, 0.42, 0.32), steelDark);
+			girder.position.set(0.3, 6.2, z);
+			girder.castShadow = true;
+			this.rootGroup.add(girder);
+			this.trackMesh(girder);
+		}
+
+		// Overhead compressed air & power busbar trunking along North wall
+		const airPipe = new THREE.Mesh(
+			new THREE.CylinderGeometry(0.09, 0.09, 26.8, 12),
+			pipeBlue
+		);
+		airPipe.rotation.z = Math.PI / 2;
+		airPipe.position.set(0.3, 5.1, -9.15);
+		this.rootGroup.add(airPipe);
+		this.trackMesh(airPipe);
+
+		const powerBus = new THREE.Mesh(new THREE.BoxGeometry(26.8, 0.16, 0.22), busbarCopper);
+		powerBus.position.set(0.3, 4.75, -9.15);
+		this.rootGroup.add(powerBus);
+		this.trackMesh(powerBus);
+
+		// Rear insulated dark architectural cladding wall (North side only so camera has open cutaway)
+		const wallMat = new THREE.MeshStandardMaterial({
+			color: 0x151b24,
+			roughness: 0.62,
+			metalness: 0.45
 		});
-		const steelMat = new THREE.MeshStandardMaterial({
-			color: 0x485058,
+		const northWall = new THREE.Mesh(new THREE.BoxGeometry(27.8, 7.4, 0.18), wallMat);
+		northWall.position.set(0.3, 3.7, -9.55);
+		northWall.receiveShadow = true;
+		this.rootGroup.add(northWall);
+		this.trackMesh(northWall);
+
+		// Roof truss system (movable via cutaway toggle!)
+		const lampEmissive = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+		for (const x of xColumns) {
+			const trussChord = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.38, 19.0), steelDark);
+			trussChord.position.set(x, 7.6, 0);
+			this.roofGroup.add(trussChord);
+			this.trackMesh(trussChord);
+
+			for (const zLamp of [-5.2, 0, 5.2]) {
+				const fixture = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.34), lampEmissive);
+				fixture.position.set(x, 7.36, zLamp);
+				this.roofGroup.add(fixture);
+			}
+		}
+		this.rootGroup.add(this.roofGroup);
+	}
+
+	private buildOverheadBridgeCrane(): void {
+		const craneYellow = new THREE.MeshStandardMaterial({
+			color: 0xd97706,
+			roughness: 0.36,
+			metalness: 0.58
+		});
+		const darkMetal = new THREE.MeshStandardMaterial({
+			color: 0x1f2937,
 			roughness: 0.4,
 			metalness: 0.85
 		});
 
-		// Twin Cylindrical Silos
-		const siloPositions = [
-			new THREE.Vector3(-2.8, 0, -2.4),
-			new THREE.Vector3(0.6, 0, -2.4)
-		];
+		this.craneBridge.position.set(-1.5, 6.55, 0);
 
-		for (const pos of siloPositions) {
-			const sGroup = new THREE.Group();
-			sGroup.position.copy(pos);
-
-			// Lower dark skirt
-			const skirt = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.55, 1.6, 32), siloSkirtMat);
-			skirt.position.y = 0.8;
-			skirt.castShadow = true;
-			skirt.receiveShadow = true;
-			sGroup.add(skirt);
-			this.registerMaterial(skirt, siloSkirtMat);
-
-			// Upper white cylinder body
-			const body = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 3.6, 32), siloMat);
-			body.position.y = 3.4;
-			body.castShadow = true;
-			body.receiveShadow = true;
-			sGroup.add(body);
-			this.registerMaterial(body, siloMat);
-
-			// Conical roof cap with top inspection hatch
-			const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 1.55, 0.6, 32), siloCapMat);
-			cap.position.y = 5.5;
-			cap.castShadow = true;
-			sGroup.add(cap);
-			this.registerMaterial(cap, siloCapMat);
-
-			const hatch = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 0.2, 32), whiteMat);
-			hatch.position.y = 5.9;
-			sGroup.add(hatch);
-
-			this.silosGroup.add(sGroup);
-
-			this.explodeElements.push({
-				object: cap,
-				basePos: cap.position.clone(),
-				targetOffset: new THREE.Vector3(0, 1.8, 0)
-			});
+		for (const zOff of [-0.42, 0.42]) {
+			const beam = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.45, 18.2), craneYellow);
+			beam.position.z = zOff;
+			beam.castShadow = true;
+			this.craneBridge.add(beam);
+			this.trackMesh(beam);
 		}
 
-		// Steel Framework Truss Tower with Bulk Storage Hopper (Behind Silo 2)
-		const trussGroup = new THREE.Group();
-		trussGroup.position.set(4.0, 0, -3.2);
-
-		// 4 steel lattice corner pillars
-		for (const xOff of [-0.9, 0.9]) {
-			for (const zOff of [-0.9, 0.9]) {
-				const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 3.8, 12), steelMat);
-				leg.position.set(xOff, 1.9, zOff);
-				leg.castShadow = true;
-				trussGroup.add(leg);
-			}
+		// End trucks on rails
+		for (const zEnd of [-9.1, 9.1]) {
+			const truck = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.32, 0.5), darkMetal);
+			truck.position.set(0, -0.15, zEnd);
+			this.craneBridge.add(truck);
+			this.trackMesh(truck);
 		}
 
-		// Cross bracings
-		for (let y = 1.0; y <= 3.2; y += 1.1) {
-			const ring = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.08, 1.85), steelMat);
-			ring.position.y = y;
-			trussGroup.add(ring);
-		}
+		// Hoist trolley + cables + load block
+		const trolleyBody = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.34, 1.15), darkMetal);
+		trolleyBody.position.y = 0.25;
+		this.craneTrolley.add(trolleyBody);
+		this.trackMesh(trolleyBody);
 
-		// Elevated hopper bin on top
-		const hopperBin = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.6, 1.8), whiteMat);
-		hopperBin.position.y = 4.6;
-		hopperBin.castShadow = true;
-		trussGroup.add(hopperBin);
-		this.registerMaterial(hopperBin, whiteMat);
+		const cable = new THREE.Mesh(
+			new THREE.CylinderGeometry(0.025, 0.025, 2.3, 8),
+			darkMetal
+		);
+		cable.position.y = -1.0;
+		this.craneTrolley.add(cable);
 
-		this.silosGroup.add(trussGroup);
+		const hookBlock = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.36, 0.32), craneYellow);
+		hookBlock.position.y = -2.2;
+		this.craneTrolley.add(hookBlock);
 
-		// Vertical Chemical Reactor Tank with Yellow Piping (Far Left)
-		const reactorGroup = new THREE.Group();
-		reactorGroup.position.set(-9.4, 0, 2.8);
-
-		const rBody = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 2.6, 24), whiteMat);
-		rBody.position.y = 1.6;
-		rBody.castShadow = true;
-		reactorGroup.add(rBody);
-		this.registerMaterial(rBody, whiteMat);
-
-		const rDomeTop = new THREE.Mesh(new THREE.SphereGeometry(0.9, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2), whiteMat);
-		rDomeTop.position.y = 2.9;
-		reactorGroup.add(rDomeTop);
-
-		// Yellow pipe coils around the reactor
-		const yellowPipeMat = new THREE.MeshStandardMaterial({ color: 0xf5b324, roughness: 0.3 });
-		for (let y = 0.8; y <= 2.2; y += 0.5) {
-			const coil = new THREE.Mesh(new THREE.TorusGeometry(0.94, 0.05, 12, 24), yellowPipeMat);
-			coil.rotation.x = Math.PI / 2;
-			coil.position.y = y;
-			reactorGroup.add(coil);
-		}
-
-		this.silosGroup.add(reactorGroup);
-		this.rootGroup.add(this.silosGroup);
+		this.craneBridge.add(this.craneTrolley);
+		this.rootGroup.add(this.craneBridge);
 	}
 
-	// -------------------------------------------------------------
-	// 5. ELECTRICAL SUBSTATION & TRANSMISSION PYLONS (Foreground Left)
-	// -------------------------------------------------------------
-	private buildElectricalSubstation() {
-		this.substationGroup = new THREE.Group();
-		this.substationGroup.position.set(-8.2, 0, 7.2);
+	private buildMezzanineControlRoom(): void {
+		const group = new THREE.Group();
+		group.position.set(-11.8, 0, -6.6);
 
-		const steelMat = new THREE.MeshStandardMaterial({
-			color: 0x5a636e,
-			roughness: 0.38,
+		const steel = new THREE.MeshStandardMaterial({
+			color: 0x1e2530,
+			roughness: 0.42,
+			metalness: 0.82
+		});
+		const glass = new THREE.MeshStandardMaterial({
+			color: 0x38bdf8,
+			roughness: 0.12,
+			metalness: 0.65,
+			transparent: true,
+			opacity: 0.34
+		});
+		const screenGlow = new THREE.MeshBasicMaterial({ color: 0x0ea5e9 });
+
+		// Support pillars
+		for (const [px, pz] of [
+			[-1.6, -1.5],
+			[1.6, -1.5],
+			[-1.6, 1.5],
+			[1.6, 1.5]
+		]) {
+			const p = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.2, 0.22), steel);
+			p.position.set(px, 1.6, pz);
+			group.add(p);
+			this.trackMesh(p);
+		}
+
+		// Mezzanine deck + dispatch cabin
+		const deck = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.24, 3.6), steel);
+		deck.position.y = 3.2;
+		group.add(deck);
+		this.trackMesh(deck);
+
+		const cabinRoof = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.18, 3.6), steel);
+		cabinRoof.position.y = 5.3;
+		group.add(cabinRoof);
+		this.trackMesh(cabinRoof);
+
+		const frontWindow = new THREE.Mesh(new THREE.BoxGeometry(3.5, 1.85, 0.06), glass);
+		frontWindow.position.set(0, 4.25, 1.75);
+		group.add(frontWindow);
+
+		const sideWindow = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.85, 3.4), glass);
+		sideWindow.position.set(1.85, 4.25, 0);
+		group.add(sideWindow);
+
+		// SCADA video wall inside control room
+		for (let s = -1; s <= 1; s++) {
+			const mon = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.52, 0.05), screenGlow);
+			mon.position.set(s * 0.96, 4.35, -1.55);
+			group.add(mon);
+		}
+
+		this.rootGroup.add(group);
+	}
+
+	private createMachineRigShell(
+		id: string,
+		pos: [number, number, number],
+		hitSize: [number, number, number],
+		withWeldLight = false
+	): MachineRig {
+		const root = new THREE.Group();
+		root.position.set(pos[0], pos[1], pos[2]);
+
+		// Subtle bay pad + glowing status perimeter border
+		const padMat = new THREE.MeshStandardMaterial({
+			color: 0x1e242d,
+			roughness: 0.55,
+			metalness: 0.35
+		});
+		const pad = new THREE.Mesh(new THREE.BoxGeometry(hitSize[0], 0.08, hitSize[2]), padMat);
+		pad.position.y = 0.04;
+		pad.receiveShadow = true;
+		root.add(pad);
+		this.trackMesh(pad);
+
+		const floorRingMat = new THREE.MeshBasicMaterial({
+			color: 0x10b981,
+			transparent: true,
+			opacity: 0.42,
+			side: THREE.DoubleSide
+		});
+		const ring = new THREE.Mesh(
+			new THREE.RingGeometry(
+				Math.max(hitSize[0], hitSize[2]) * 0.48,
+				Math.max(hitSize[0], hitSize[2]) * 0.52,
+				4
+			),
+			floorRingMat
+		);
+		ring.rotation.x = -Math.PI / 2;
+		ring.rotation.z = Math.PI / 4;
+		ring.position.y = 0.02;
+		root.add(ring);
+
+		// 3-tier industrial Andon stack light mast
+		const mastGroup = new THREE.Group();
+		mastGroup.position.set(hitSize[0] * 0.42, hitSize[1] - 0.1, hitSize[2] * 0.42);
+
+		const pole = new THREE.Mesh(
+			new THREE.CylinderGeometry(0.025, 0.025, 0.75, 8),
+			new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.85, roughness: 0.3 })
+		);
+		pole.position.y = 0.35;
+		mastGroup.add(pole);
+
+		const redLamp = new THREE.MeshStandardMaterial({
+			color: 0x450a0a,
+			emissive: 0xef4444,
+			emissiveIntensity: 0.05,
+			roughness: 0.2
+		});
+		const amberLamp = new THREE.MeshStandardMaterial({
+			color: 0x451a03,
+			emissive: 0xf59e0b,
+			emissiveIntensity: 0.05,
+			roughness: 0.2
+		});
+		const greenLamp = new THREE.MeshStandardMaterial({
+			color: 0x064e3b,
+			emissive: 0x10b981,
+			emissiveIntensity: 1.8,
+			roughness: 0.2
+		});
+
+		const lampGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.13, 14);
+		const mRed = new THREE.Mesh(lampGeo, redLamp);
+		mRed.position.y = 0.92;
+		const mAmb = new THREE.Mesh(lampGeo, amberLamp);
+		mAmb.position.y = 0.78;
+		const mGrn = new THREE.Mesh(lampGeo, greenLamp);
+		mGrn.position.y = 0.64;
+		mastGroup.add(mRed, mAmb, mGrn);
+		root.add(mastGroup);
+
+		// Operator Siemens/Fanuc HMI swivel pedestal beside each workcenter
+		const hmiPedestal = new THREE.Mesh(
+			new THREE.CylinderGeometry(0.04, 0.05, 1.25, 10),
+			new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.8, roughness: 0.35 })
+		);
+		hmiPedestal.position.set(hitSize[0] * 0.48, 0.62, hitSize[2] * 0.52);
+		root.add(hmiPedestal);
+
+		const hmiScreen = new THREE.Mesh(
+			new THREE.BoxGeometry(0.42, 0.3, 0.04),
+			new THREE.MeshStandardMaterial({
+				color: 0x0f172a,
+				emissive: 0x0284c7,
+				emissiveIntensity: 0.9,
+				roughness: 0.2
+			})
+		);
+		hmiScreen.position.set(hitSize[0] * 0.48, 1.28, hitSize[2] * 0.52);
+		hmiScreen.rotation.x = -0.25;
+		root.add(hmiScreen);
+
+		// Invisible raycast hit volume for instant click selection
+		const hitBox = new THREE.Mesh(
+			new THREE.BoxGeometry(hitSize[0] * 1.05, hitSize[1] * 1.15, hitSize[2] * 1.05),
+			new THREE.MeshBasicMaterial({ visible: false })
+		);
+		hitBox.position.y = hitSize[1] * 0.55;
+		hitBox.userData = { machineId: id };
+		root.add(hitBox);
+
+		let weldLight: THREE.PointLight | undefined;
+		if (withWeldLight) {
+			weldLight = new THREE.PointLight(0x38bdf8, 0, 5.5, 2.0);
+			weldLight.position.set(0, 1.35, 0);
+			root.add(weldLight);
+		}
+
+		this.rootGroup.add(root);
+
+		const rig: MachineRig = {
+			id,
+			position: new THREE.Vector3(pos[0], hitSize[1] + 0.65, pos[2]),
+			root,
+			hitBox,
+			redLamp,
+			amberLamp,
+			greenLamp,
+			floorRingMat,
+			weldLight,
+			status: 'RUNNING',
+			loadPct: 72,
+			tempC: 44
+		};
+		this.machineRigs.set(id, rig);
+		return rig;
+	}
+
+	// Build engineered fallback/enclosure geometry immediately; GLBs enrich/populate the bays seamlessly once loaded
+	private buildMachineWorkcells(): void {
+		const enclosureDark = new THREE.MeshStandardMaterial({
+			color: 0x1f2630,
+			roughness: 0.34,
+			metalness: 0.75
+		});
+		const brushedAlum = new THREE.MeshStandardMaterial({
+			color: 0x94a3b8,
+			roughness: 0.28,
 			metalness: 0.85
 		});
-		const insulMat = new THREE.MeshStandardMaterial({
-			color: 0x4aa3df,
-			roughness: 0.2,
-			metalness: 0.3
-		});
-		const cableMat = new THREE.MeshBasicMaterial({ color: 0x222629 });
-
-		// Two Lattice Transmission Pylons
-		for (const xOff of [-1.8, 1.8]) {
-			const pylon = new THREE.Group();
-			pylon.position.set(xOff, 0, 0);
-
-			// Tapered lattice tower
-			const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.35, 4.2, 4), steelMat);
-			tower.position.y = 2.1;
-			tower.rotation.y = Math.PI / 4;
-			tower.castShadow = true;
-			pylon.add(tower);
-
-			// Crossarm beam
-			const crossarm = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.1, 0.1), steelMat);
-			crossarm.position.y = 3.6;
-			pylon.add(crossarm);
-
-			// Blue ceramic insulator bells hanging from crossarms
-			for (const cX of [-0.65, 0.65]) {
-				const insul = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.3, 12), insulMat);
-				insul.position.set(cX, 3.35, 0);
-				pylon.add(insul);
-			}
-
-			this.substationGroup.add(pylon);
-		}
-
-		// Power transmission lines strung between pylons
-		for (const cX of [-0.65, 0.65]) {
-			const lineGeo = new THREE.BufferGeometry().setFromPoints([
-				new THREE.Vector3(-1.8 + cX, 3.2, 0),
-				new THREE.Vector3(cX, 3.05, 0),
-				new THREE.Vector3(1.8 + cX, 3.2, 0)
-			]);
-			const line = new THREE.Line(lineGeo, cableMat);
-			this.substationGroup.add(line);
-		}
-
-		// Transformer Units & Heavy Cable Reels on Ground
-		const transBox = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.1, 1.0), steelMat);
-		transBox.position.set(0, 0.55, 0.5);
-		transBox.castShadow = true;
-		this.substationGroup.add(transBox);
-
-		// Cable reels
-		for (let i = 0; i < 2; i++) {
-			const reel = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.4, 16), steelMat);
-			reel.rotation.z = Math.PI / 2;
-			reel.position.set(-0.6 + i * 0.7, 0.35, 1.5);
-			reel.castShadow = true;
-			this.substationGroup.add(reel);
-		}
-
-		this.rootGroup.add(this.substationGroup);
-	}
-
-	// -------------------------------------------------------------
-	// 6. INDUSTRIAL PIPELINE NETWORK
-	// -------------------------------------------------------------
-	private buildPipelineNetwork() {
-		this.pipesGroup = new THREE.Group();
-
-		const whiteMat = new THREE.MeshStandardMaterial({
-			color: 0xeef2f5,
-			roughness: 0.3,
-			metalness: 0.12
-		});
-		const concreteMat = new THREE.MeshStandardMaterial({
-			color: 0xa4aeb5,
-			roughness: 0.6,
-			metalness: 0.05
-		});
-
-		// Elevated pipeline running along the fence and crossing over the driveway into Main Building
-		const pipeCurve = new THREE.CurvePath<THREE.Vector3>();
-		pipeCurve.add(new THREE.LineCurve3(new THREE.Vector3(-8.8, 0.6, 4.2), new THREE.Vector3(-3.2, 0.6, 4.2)));
-		pipeCurve.add(new THREE.LineCurve3(new THREE.Vector3(-3.2, 0.6, 4.2), new THREE.Vector3(-3.2, 2.2, 4.2)));
-		pipeCurve.add(new THREE.LineCurve3(new THREE.Vector3(-3.2, 2.2, 4.2), new THREE.Vector3(-3.2, 2.2, 2.4)));
-
-		const pipeGeo = new THREE.TubeGeometry(pipeCurve, 32, 0.18, 16, false);
-		const pipeMesh = new THREE.Mesh(pipeGeo, whiteMat);
-		pipeMesh.castShadow = true;
-		this.pipesGroup.add(pipeMesh);
-		this.registerMaterial(pipeMesh, whiteMat);
-
-		// Concrete support piers under pipeline
-		for (const x of [-7.5, -5.5]) {
-			const pier = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.6, 0.4), concreteMat);
-			pier.position.set(x, 0.3, 4.2);
-			pier.castShadow = true;
-			this.pipesGroup.add(pier);
-		}
-
-		// Perimeter pipeline along front border
-		const frontPipeGeo = new THREE.CylinderGeometry(0.14, 0.14, 14, 16);
-		const frontPipe = new THREE.Mesh(frontPipeGeo, whiteMat);
-		frontPipe.rotation.z = Math.PI / 2;
-		frontPipe.position.set(2.5, 0.45, 6.2);
-		frontPipe.castShadow = true;
-		this.pipesGroup.add(frontPipe);
-
-		this.rootGroup.add(this.pipesGroup);
-	}
-
-	// -------------------------------------------------------------
-	// 7. SEMI-TRUCK & ROADWAY TRAFFIC
-	// -------------------------------------------------------------
-	private buildTruckAndRoadTraffic() {
-		this.roadTrafficGroup = new THREE.Group();
-
-		// Closed loop path for the semi-truck driving around the plant
-		const pathPoints = [
-			new THREE.Vector3(-8.5, 0.15, 3.6),
-			new THREE.Vector3(-1.0, 0.15, 3.6),
-			new THREE.Vector3(5.5, 0.15, 3.6),
-			new THREE.Vector3(9.2, 0.15, 2.5),
-			new THREE.Vector3(10.5, 0.15, -0.5),
-			new THREE.Vector3(10.5, 0.15, -6.5),
-			new THREE.Vector3(7.5, 0.15, -8.0),
-			new THREE.Vector3(-3.5, 0.15, -7.5),
-			new THREE.Vector3(-9.5, 0.15, -4.5),
-			new THREE.Vector3(-9.5, 0.15, 0.5)
-		];
-		this.truckCurve = new THREE.CatmullRomCurve3(pathPoints, true, 'catmullrom', 0.2);
-
-		// Build Detailed Semi-Truck (Red Cabin + Blue Container Trailer)
-		this.truckGroup = new THREE.Group();
-
-		const redCabMat = new THREE.MeshStandardMaterial({
-			color: 0xde3528,
-			roughness: 0.25,
-			metalness: 0.15
-		});
-		const blueTrailerMat = new THREE.MeshStandardMaterial({
-			color: 0x185da8,
+		const safetyAccent = new THREE.MeshStandardMaterial({
+			color: 0xff3b00,
 			roughness: 0.35,
-			metalness: 0.1
+			metalness: 0.35
 		});
-		const blackChassisMat = new THREE.MeshStandardMaterial({
-			color: 0x22262b,
-			roughness: 0.6,
-			metalness: 0.3
-		});
-		const wheelMat = new THREE.MeshStandardMaterial({
-			color: 0x181a1c,
-			roughness: 0.8,
-			metalness: 0.1
-		});
-		const windMat = new THREE.MeshStandardMaterial({
-			color: 0x689cb0,
+		const workWindow = new THREE.MeshStandardMaterial({
+			color: 0xbae6fd,
+			emissive: 0x0ea5e9,
+			emissiveIntensity: 0.35,
 			roughness: 0.1,
-			metalness: 0.8
+			metalness: 0.5,
+			transparent: true,
+			opacity: 0.65
 		});
 
-		// 1. Red Truck Tractor (Cabin)
-		const cab = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.25, 0.95), redCabMat);
-		cab.position.set(2.4, 0.95, 0);
-		cab.castShadow = true;
-		this.truckGroup.add(cab);
-
-		// Windshield and side windows
-		const wind = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.5, 0.85), windMat);
-		wind.position.set(3.06, 1.15, 0);
-		this.truckGroup.add(wind);
-
-		// 2. Blue Cargo Container Trailer
-		const trailer = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.45, 0.96), blueTrailerMat);
-		trailer.position.set(-0.25, 1.15, 0);
-		trailer.castShadow = true;
-		this.truckGroup.add(trailer);
-
-		// Ribbed corrugation lines along trailer sides
-		for (let i = -1.6; i <= 1.4; i += 0.25) {
-			const rib = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.35, 0.98), blueTrailerMat);
-			rib.position.set(i, 1.15, 0);
-			this.truckGroup.add(rib);
-		}
-
-		// 3. Chassis and Wheels
-		const chassis = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.2, 0.75), blackChassisMat);
-		chassis.position.set(0.65, 0.38, 0);
-		this.truckGroup.add(chassis);
-
-		const wheelGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.16, 16);
-		const wheelPositions = [
-			[-1.6, 0.24, 0.44], [-1.6, 0.24, -0.44],
-			[-1.0, 0.24, 0.44], [-1.0, 0.24, -0.44],
-			[1.6, 0.24, 0.44], [1.6, 0.24, -0.44],
-			[2.5, 0.24, 0.44], [2.5, 0.24, -0.44]
+		const cncSpecs: { id: string; pos: [number, number, number] }[] = [
+			{ id: 'CNC-01', pos: [-6.8, 0, -3.4] },
+			{ id: 'CNC-02', pos: [-2.6, 0, -3.4] },
+			{ id: 'CNC-03', pos: [1.6, 0, -3.4] },
+			{ id: 'TURN-01', pos: [-6.8, 0, 3.8] },
+			{ id: 'TURN-02', pos: [-2.6, 0, 3.8] }
 		];
 
-		for (const [wX, wY, wZ] of wheelPositions) {
-			const w = new THREE.Mesh(wheelGeo, wheelMat);
-			w.rotation.x = Math.PI / 2;
-			w.position.set(wX, wY, wZ);
-			w.castShadow = true;
-			this.truckGroup.add(w);
-			this.truckWheels.push(w);
+		for (const spec of cncSpecs) {
+			const rig = this.createMachineRigShell(spec.id, spec.pos, [2.7, 2.3, 2.3]);
+
+			// Precision DMG/MAZAK style industrial enclosure base (stays beneath/integrated with GLB CNC)
+			const cabinet = new THREE.Mesh(new THREE.BoxGeometry(2.35, 2.05, 1.85), enclosureDark);
+			cabinet.position.y = 1.08;
+			cabinet.castShadow = true;
+			cabinet.receiveShadow = true;
+			rig.root.add(cabinet);
+			this.trackMesh(cabinet);
+
+			const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.65, 0.08), brushedAlum);
+			doorPanel.position.set(-0.25, 1.12, 0.94);
+			rig.root.add(doorPanel);
+			this.trackMesh(doorPanel);
+
+			const visor = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.82, 0.05), workWindow);
+			visor.position.set(-0.25, 1.32, 0.99);
+			rig.root.add(visor);
+
+			const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.08, 1.88), safetyAccent);
+			stripe.position.y = 2.08;
+			rig.root.add(stripe);
+
+			const spindleHead = new THREE.Mesh(
+				new THREE.CylinderGeometry(0.16, 0.12, 0.45, 16),
+				brushedAlum
+			);
+			spindleHead.position.set(-0.25, 1.45, 0.55);
+			rig.root.add(spindleHead);
+			rig.movingPart = spindleHead;
 		}
 
-		this.roadTrafficGroup.add(this.truckGroup);
-		this.rootGroup.add(this.roadTrafficGroup);
+		// Laser & Stamping Bays (LASER-01, PRESS-01) + Roller Conveyor Line
+		const laserRig = this.createMachineRigShell('LASER-01', [-9.8, 0, 0.2], [3.1, 2.3, 4.2]);
+		const laserBody = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.0, 3.6), enclosureDark);
+		laserBody.position.y = 1.05;
+		laserBody.castShadow = true;
+		laserRig.root.add(laserBody);
+		this.trackMesh(laserBody);
+
+		const laserGantry = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.24, 0.36), safetyAccent);
+		laserGantry.position.set(0, 2.12, 0);
+		laserRig.root.add(laserGantry);
+		laserRig.movingPart = laserGantry;
+
+		const pressRig = this.createMachineRigShell('PRESS-01', [5.6, 0, 3.8], [2.9, 2.8, 2.4]);
+		const pressFrame = new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.65, 1.9), enclosureDark);
+		pressFrame.position.y = 1.36;
+		pressFrame.castShadow = true;
+		pressRig.root.add(pressFrame);
+		this.trackMesh(pressFrame);
+
+		const pressRam = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.45, 1.3), safetyAccent);
+		pressRam.position.set(0, 1.65, 0.15);
+		pressRig.root.add(pressRam);
+		pressRig.movingPart = pressRam;
+
+		// Robotic Welding Cells (WELD-01, WELD-02) + Safety Perimeter Cage
+		for (const [wId, wx] of [
+			['WELD-01', 4.6],
+			['WELD-02', 7.4]
+		] as const) {
+			const wRig = this.createMachineRigShell(wId, [wx, 0, -2.4], [2.5, 2.4, 2.5], true);
+			const pedestal = new THREE.Mesh(
+				new THREE.CylinderGeometry(0.38, 0.46, 0.55, 16),
+				enclosureDark
+			);
+			pedestal.position.y = 0.3;
+			wRig.root.add(pedestal);
+			this.trackMesh(pedestal);
+
+			// Welding jig table
+			const jig = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.72, 0.75), brushedAlum);
+			jig.position.set(0, 0.4, 0.72);
+			wRig.root.add(jig);
+			this.trackMesh(jig);
+		}
+
+		// Automated Roller Conveyor feeding machined billets between CNC & Robot bays
+		const convGroup = new THREE.Group();
+		convGroup.position.set(-0.8, 0, 0.15);
+		const railMat = new THREE.MeshStandardMaterial({
+			color: 0x334155,
+			metalness: 0.85,
+			roughness: 0.32
+		});
+		for (const rz of [-0.32, 0.32]) {
+			const rail = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.12, 0.08), railMat);
+			rail.position.set(0, 0.68, rz);
+			convGroup.add(rail);
+			this.trackMesh(rail);
+		}
+		for (let rx = -4.6; rx <= 4.6; rx += 0.4) {
+			const roller = new THREE.Mesh(
+				new THREE.CylinderGeometry(0.045, 0.045, 0.58, 10),
+				brushedAlum
+			);
+			roller.rotation.x = Math.PI / 2;
+			roller.position.set(rx, 0.68, 0);
+			convGroup.add(roller);
+		}
+		for (let lx = -4.4; lx <= 4.4; lx += 2.2) {
+			const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.68, 0.64), enclosureDark);
+			leg.position.set(lx, 0.34, 0);
+			convGroup.add(leg);
+		}
+
+		// Machined steel/copper pallets gliding along conveyor
+		const palletMat = new THREE.MeshStandardMaterial({
+			color: 0xe2e8f0,
+			metalness: 0.9,
+			roughness: 0.22
+		});
+		for (let p = 0; p < 5; p++) {
+			const part = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.26, 16), palletMat);
+			part.position.set(-4.5 + p * 2.1, 0.86, 0);
+			part.castShadow = true;
+			convGroup.add(part);
+			this.conveyorWorkpieces.push({ mesh: part, offset: p / 5 });
+		}
+		this.rootGroup.add(convGroup);
 	}
 
-	// -------------------------------------------------------------
-	// 8. VEGETATION (PINE TREES) & PERIMETER FENCING
-	// -------------------------------------------------------------
-	private buildVegetationAndPerimeter() {
-		this.vegetationGroup = new THREE.Group();
+	private buildHighBayASRS(): void {
+		const rig = this.createMachineRigShell('ASRS-01', [11.2, 0, -1.2], [3.6, 5.2, 9.6]);
 
-		const pineMat = new THREE.MeshStandardMaterial({
-			color: 0x2e7d32,
-			roughness: 0.55,
-			metalness: 0.05
+		const uprightMat = new THREE.MeshStandardMaterial({
+			color: 0x1d4ed8,
+			roughness: 0.4,
+			metalness: 0.72
 		});
-		const trunkMat = new THREE.MeshStandardMaterial({
-			color: 0x5c4033,
-			roughness: 0.7
+		const beamOrange = new THREE.MeshStandardMaterial({
+			color: 0xea580c,
+			roughness: 0.38,
+			metalness: 0.5
 		});
-		const fenceMat = new THREE.MeshStandardMaterial({
-			color: 0xa4aeb5,
-			roughness: 0.5,
-			metalness: 0.2
+		const crateMat = new THREE.MeshStandardMaterial({
+			color: 0x475569,
+			roughness: 0.48,
+			metalness: 0.62
 		});
 
-		// Helper to create a stylish geometric tiered pine tree
-		const createPineTree = (x: number, z: number, scale = 1.0) => {
-			const tree = new THREE.Group();
-			tree.position.set(x, 0, z);
-			tree.scale.set(scale, scale, scale);
-
-			// Trunk
-			const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.8, 8), trunkMat);
-			trunk.position.y = 0.4;
-			trunk.castShadow = true;
-			tree.add(trunk);
-
-			// 3 Tiered Cones
-			const tierHeights = [0.85, 1.45, 1.95];
-			const tierSizes = [
-				{ r: 0.9, h: 0.9 },
-				{ r: 0.7, h: 0.8 },
-				{ r: 0.5, h: 0.7 }
-			];
-
-			for (let i = 0; i < 3; i++) {
-				const cone = new THREE.Mesh(new THREE.ConeGeometry(tierSizes[i].r, tierSizes[i].h, 8), pineMat);
-				cone.position.y = tierHeights[i];
-				cone.castShadow = true;
-				tree.add(cone);
+		// Two parallel 4-level high-bay racks with central crane aisle
+		for (const rx of [-1.25, 1.25]) {
+			for (let z = -4.2; z <= 4.2; z += 1.4) {
+				const postF = new THREE.Mesh(new THREE.BoxGeometry(0.09, 4.8, 0.09), uprightMat);
+				postF.position.set(rx - 0.38, 2.4, z);
+				const postB = new THREE.Mesh(new THREE.BoxGeometry(0.09, 4.8, 0.09), uprightMat);
+				postB.position.set(rx + 0.38, 2.4, z);
+				rig.root.add(postF, postB);
+				this.trackMesh(postF);
+				this.trackMesh(postB);
 			}
 
-			return tree;
+			for (let lvl = 1; lvl <= 4; lvl++) {
+				const y = lvl * 1.1;
+				const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.08, 8.5), beamOrange);
+				shelf.position.set(rx, y, 0);
+				rig.root.add(shelf);
+				this.trackMesh(shelf);
+
+				for (let b = -3.5; b <= 3.5; b += 1.4) {
+					if ((lvl + Math.abs(Math.round(b))) % 4 === 0) continue;
+					const tote = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.56, 0.88), crateMat);
+					tote.position.set(rx, y + 0.32, b);
+					tote.castShadow = true;
+					rig.root.add(tote);
+					this.trackMesh(tote);
+				}
+			}
+		}
+
+		// Animated Stacker Crane Mast in central aisle
+		const mast = new THREE.Mesh(
+			new THREE.BoxGeometry(0.22, 4.9, 0.28),
+			new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.7, roughness: 0.3 })
+		);
+		mast.position.y = 2.45;
+		this.stackerCarriage.add(mast);
+		this.trackMesh(mast);
+		rig.root.add(this.stackerCarriage);
+	}
+
+	private buildCleanroomCMM(): void {
+		const rig = this.createMachineRigShell('CMM-01', [1.8, 0, 3.8], [2.9, 2.5, 2.5]);
+
+		const frameMat = new THREE.MeshStandardMaterial({
+			color: 0xe2e8f0,
+			roughness: 0.28,
+			metalness: 0.55
+		});
+		const graniteMat = new THREE.MeshStandardMaterial({
+			color: 0x111827,
+			roughness: 0.15,
+			metalness: 0.4
+		});
+		const glassMat = new THREE.MeshStandardMaterial({
+			color: 0x38bdf8,
+			roughness: 0.1,
+			metalness: 0.4,
+			transparent: true,
+			opacity: 0.24
+		});
+
+		// Cleanroom glass booth
+		const boothWalls = new THREE.Mesh(new THREE.BoxGeometry(2.5, 2.25, 2.1), glassMat);
+		boothWalls.position.y = 1.15;
+		rig.root.add(boothWalls);
+
+		const roofCap = new THREE.Mesh(new THREE.BoxGeometry(2.58, 0.12, 2.18), frameMat);
+		roofCap.position.y = 2.3;
+		rig.root.add(roofCap);
+		this.trackMesh(roofCap);
+
+		// ZEISS Granite Surface Table
+		const table = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.85, 1.3), graniteMat);
+		table.position.y = 0.46;
+		table.castShadow = true;
+		rig.root.add(table);
+		this.trackMesh(table);
+
+		// Moving CMM Portal Bridge + Ruby Stylus
+		const legL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.85, 0.12), frameMat);
+		legL.position.set(-0.62, 1.3, 0);
+		const legR = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.85, 0.12), frameMat);
+		legR.position.set(0.62, 1.3, 0);
+		const cross = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.12, 0.14), frameMat);
+		cross.position.set(0, 1.68, 0);
+		const quill = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.02, 0.58, 12), graniteMat);
+		quill.position.set(0, 1.42, 0);
+		this.cmmBridge.add(legL, legR, cross, quill);
+		rig.root.add(this.cmmBridge);
+	}
+
+	private buildAGVFleet(): void {
+		const chassisMat = new THREE.MeshStandardMaterial({
+			color: 0xf97316,
+			roughness: 0.32,
+			metalness: 0.45
+		});
+		const deckMat = new THREE.MeshStandardMaterial({
+			color: 0x1e293b,
+			roughness: 0.5,
+			metalness: 0.75
+		});
+		const lidarGlow = new THREE.MeshBasicMaterial({
+			color: 0x38bdf8,
+			transparent: true,
+			opacity: 0.25,
+			side: THREE.DoubleSide
+		});
+
+		const loopA = new THREE.CatmullRomCurve3(
+			[
+				new THREE.Vector3(-10.5, 0.06, -1.3),
+				new THREE.Vector3(-2.0, 0.06, -1.3),
+				new THREE.Vector3(8.5, 0.06, -1.3),
+				new THREE.Vector3(8.5, 0.06, 1.6),
+				new THREE.Vector3(-2.0, 0.06, 1.6),
+				new THREE.Vector3(-10.5, 0.06, 1.6)
+			],
+			true
+		);
+
+		const loopB = new THREE.CatmullRomCurve3(
+			[
+				new THREE.Vector3(-8.5, 0.06, 6.2),
+				new THREE.Vector3(3.5, 0.06, 6.2),
+				new THREE.Vector3(9.0, 0.06, 6.2),
+				new THREE.Vector3(9.0, 0.06, 1.8),
+				new THREE.Vector3(-8.5, 0.06, 1.8)
+			],
+			true
+		);
+
+		const configs = [
+			{ curve: loopA, start: 0.08 },
+			{ curve: loopA, start: 0.56 },
+			{ curve: loopB, start: 0.25 },
+			{ curve: loopB, start: 0.75 }
+		];
+
+		for (const cfg of configs) {
+			const g = new THREE.Group();
+			const body = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.26, 0.76), chassisMat);
+			body.position.y = 0.16;
+			body.castShadow = true;
+			g.add(body);
+			this.trackMesh(body);
+
+			const topDeck = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.08, 0.68), deckMat);
+			topDeck.position.y = 0.32;
+			g.add(topDeck);
+
+			const cargo = new THREE.Mesh(
+				new THREE.BoxGeometry(0.68, 0.38, 0.54),
+				new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.7, roughness: 0.35 })
+			);
+			cargo.position.y = 0.55;
+			cargo.castShadow = true;
+			g.add(cargo);
+
+			// LiDAR safety ground fan
+			const fan = new THREE.Mesh(
+				new THREE.RingGeometry(0.15, 0.85, 16, 1, -Math.PI / 3, (Math.PI * 2) / 3),
+				lidarGlow
+			);
+			fan.rotation.x = -Math.PI / 2;
+			fan.position.set(0.55, 0.02, 0);
+			g.add(fan);
+
+			const beaconMat = new THREE.MeshStandardMaterial({
+				color: 0xf59e0b,
+				emissive: 0xf59e0b,
+				emissiveIntensity: 1.5
+			});
+			const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.1, 8), beaconMat);
+			beacon.position.set(-0.42, 0.38, 0);
+			g.add(beacon);
+
+			this.rootGroup.add(g);
+			this.agvRigs.push({ group: g, curve: cfg.curve, progress: cfg.start, beaconMat });
+		}
+	}
+
+	private buildWeldingSparkSystem(): void {
+		const count = 56;
+		const positions = new Float32Array(count * 3);
+		this.sparkVelocities = new Float32Array(count * 3);
+
+		for (let i = 0; i < count; i++) {
+			this.resetSpark(positions, i);
+		}
+
+		const geo = new THREE.BufferGeometry();
+		geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+		const mat = new THREE.PointsMaterial({
+			color: 0xfbbf24,
+			size: 0.11,
+			transparent: true,
+			opacity: 0.92,
+			blending: THREE.AdditiveBlending
+		});
+
+		this.sparkSystem = new THREE.Points(geo, mat);
+		this.rootGroup.add(this.sparkSystem);
+	}
+
+	private resetSpark(arr: Float32Array, idx: number): void {
+		const cellX = idx % 2 === 0 ? 4.6 : 7.4;
+		arr[idx * 3] = cellX + (Math.random() - 0.5) * 0.15;
+		arr[idx * 3 + 1] = 1.05 + Math.random() * 0.2;
+		arr[idx * 3 + 2] = -1.75 + (Math.random() - 0.5) * 0.15;
+
+		this.sparkVelocities[idx * 3] = (Math.random() - 0.5) * 2.4;
+		this.sparkVelocities[idx * 3 + 1] = 1.2 + Math.random() * 2.2;
+		this.sparkVelocities[idx * 3 + 2] = (Math.random() - 0.5) * 2.4;
+	}
+
+	// Load real industrial GLB models from /models/ and auto-fit them into our workcells
+	private async loadRealGLBModels(): Promise<void> {
+		const loader = new GLTFLoader();
+		const loadModel = (url: string) =>
+			new Promise<THREE.Group | { scene: THREE.Group; animations: THREE.AnimationClip[] } | null>(
+				(resolve) => {
+					loader.load(
+						url,
+						(gltf) => resolve({ scene: gltf.scene, animations: gltf.animations ?? [] }),
+						undefined,
+						() => resolve(null)
+					);
+				}
+			);
+
+		const normalizeToHeight = (obj: THREE.Object3D, targetHeight: number): THREE.Group => {
+			const wrapper = new THREE.Group();
+			obj.updateMatrixWorld(true);
+			const box = new THREE.Box3().setFromObject(obj);
+			const size = new THREE.Vector3();
+			const center = new THREE.Vector3();
+			box.getSize(size);
+			box.getCenter(center);
+
+			const maxDim = Math.max(size.y, 0.001);
+			const s = targetHeight / maxDim;
+			obj.scale.multiplyScalar(s);
+
+			obj.updateMatrixWorld(true);
+			const boxAfter = new THREE.Box3().setFromObject(obj);
+			const centerAfter = new THREE.Vector3();
+			boxAfter.getCenter(centerAfter);
+
+			obj.position.x -= centerAfter.x;
+			obj.position.z -= centerAfter.z;
+			obj.position.y -= boxAfter.min.y;
+
+			obj.traverse((ch) => {
+				if (ch instanceof THREE.Mesh) {
+					ch.castShadow = true;
+					ch.receiveShadow = true;
+					this.trackMesh(ch);
+				}
+			});
+
+			wrapper.add(obj);
+			return wrapper;
 		};
 
-		// Plant pine trees along fence lines and verges (matching Image)
-		const treeLocations = [
-			// Front-right border
-			[3.2, 5.8, 1.1],
-			[4.6, 5.8, 1.25],
-			[6.0, 5.8, 1.05],
-			[7.4, 5.8, 1.2],
-			// Right perimeter
-			[9.2, 4.2, 1.1],
-			[9.8, 2.2, 1.2],
-			[10.2, 0.0, 1.0],
-			// Left side near substation
-			[-6.8, 4.8, 1.15],
-			[-7.6, 3.2, 1.3],
-			[-8.2, 1.6, 1.05],
-			[-8.8, 0.2, 1.25]
-		];
-
-		for (const [tX, tZ, s] of treeLocations) {
-			const tree = createPineTree(tX, tZ, s);
-			this.vegetationGroup.add(tree);
+		// 1. Load CNC Machining Center (cnc.glb) and mount at CNC bays
+		const cncGltf = await loadModel('/models/cnc.glb');
+		if (cncGltf && 'scene' in cncGltf && !this.isDisposed) {
+			this.loadedGlbCount++;
+			for (const id of ['CNC-01', 'CNC-02', 'CNC-03', 'TURN-01', 'TURN-02']) {
+				const rig = this.machineRigs.get(id);
+				if (!rig) continue;
+				const cloned = cncGltf.scene.clone(true);
+				const fitted = normalizeToHeight(cloned, 2.15);
+				fitted.position.set(0, 0.08, 0);
+				if (id.startsWith('TURN')) {
+					fitted.rotation.y = Math.PI;
+				}
+				rig.root.add(fitted);
+			}
 		}
 
-		// Perimeter Fence with Concrete Posts
-		for (let x = -9; x <= 9; x += 1.8) {
-			const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.2, 8), fenceMat);
-			post.position.set(x, 0.6, 6.8);
-			post.castShadow = true;
-			this.vegetationGroup.add(post);
+		// 2. Load KUKA 6-Axis Robot (kuka.glb) and mount on WELD-01 & WELD-02 pedestals
+		const kukaGltf = await loadModel('/models/kuka.glb');
+		if (kukaGltf && 'scene' in kukaGltf && !this.isDisposed) {
+			this.loadedGlbCount++;
+			for (const id of ['WELD-01', 'WELD-02']) {
+				const rig = this.machineRigs.get(id);
+				if (!rig) continue;
+				const cloned = kukaGltf.scene.clone(true);
+				const fitted = normalizeToHeight(cloned, 1.95);
+				fitted.position.set(0, 0.55, -0.15);
+				rig.root.add(fitted);
+				rig.movingPart = fitted;
+			}
 		}
 
-		this.rootGroup.add(this.vegetationGroup);
+		// 3. Load Stamping & Conveyor Line (conveyer.glb)
+		const convGltf = await loadModel('/models/conveyer.glb');
+		if (convGltf && 'scene' in convGltf && !this.isDisposed) {
+			this.loadedGlbCount++;
+			const pressRig = this.machineRigs.get('PRESS-01');
+			if (pressRig) {
+				const fitted = normalizeToHeight(convGltf.scene, 2.25);
+				fitted.position.set(-2.3, 0.08, -0.2);
+				pressRig.root.add(fitted);
+				if (convGltf.animations.length > 0) {
+					const mixer = new THREE.AnimationMixer(convGltf.scene);
+					for (const clip of convGltf.animations) {
+						mixer.clipAction(clip).play();
+					}
+					this.mixers.push(mixer);
+				}
+			}
+		}
+
+		// 4. Load Full Automated Robotic Factory Cell (factory_cell.glb) into central integration bay
+		const cellGltf = await loadModel('/models/factory_cell.glb');
+		if (cellGltf && 'scene' in cellGltf && !this.isDisposed) {
+			this.loadedGlbCount++;
+			const fitted = normalizeToHeight(cellGltf.scene, 2.65);
+			fitted.position.set(6.0, 0.06, -5.8);
+			this.rootGroup.add(fitted);
+			if (cellGltf.animations.length > 0) {
+				const mixer = new THREE.AnimationMixer(cellGltf.scene);
+				for (const clip of cellGltf.animations) {
+					mixer.clipAction(clip).play();
+				}
+				this.mixers.push(mixer);
+			}
+		}
+
+		this.emitTelemetry();
 	}
 
-	// -------------------------------------------------------------
-	// Material Management for X-Ray
-	// -------------------------------------------------------------
-	private registerMaterial(mesh: THREE.Mesh, mat: THREE.Material) {
-		this.defaultMaterials.set(mesh, mat);
-		const wireMat = new THREE.MeshBasicMaterial({
-			color: 0x00e5ff,
-			wireframe: true,
-			transparent: true,
-			opacity: 0.75
-		});
-		this.wireframeMaterials.set(mesh, wireMat);
+	private trackMesh(mesh: THREE.Mesh): void {
+		if (!this.defaultMaterials.has(mesh)) {
+			this.defaultMaterials.set(mesh, mesh.material);
+		}
 	}
 
-	// -------------------------------------------------------------
-	// Animation Loop
-	// -------------------------------------------------------------
-	private animate = () => {
+	// Synchronize 3D machine Andon beacons, floor rings, and thermal load from live Go backend!
+	public syncFromPlant(machines: Machine[], _agvs: AGVUnit[]): void {
+		for (const m of machines) {
+			const rig = this.machineRigs.get(m.id);
+			if (!rig) continue;
+
+			rig.status = m.status;
+			rig.loadPct = m.spindleLoadPct;
+			rig.tempC = m.temperatureC;
+
+			if (m.status === 'FAULT') {
+				rig.redLamp.emissiveIntensity = 3.2;
+				rig.amberLamp.emissiveIntensity = 0.05;
+				rig.greenLamp.emissiveIntensity = 0.05;
+				rig.floorRingMat.color.setHex(0xef4444);
+				rig.floorRingMat.opacity = 0.88;
+			} else if (m.status === 'SETUP' || m.status === 'MAINTENANCE') {
+				rig.redLamp.emissiveIntensity = 0.05;
+				rig.amberLamp.emissiveIntensity = 2.4;
+				rig.greenLamp.emissiveIntensity = 0.05;
+				rig.floorRingMat.color.setHex(0xf59e0b);
+				rig.floorRingMat.opacity = 0.65;
+			} else {
+				rig.redLamp.emissiveIntensity = 0.05;
+				rig.amberLamp.emissiveIntensity = 0.05;
+				rig.greenLamp.emissiveIntensity = 2.1;
+				rig.floorRingMat.color.setHex(0x10b981);
+				rig.floorRingMat.opacity = 0.42;
+			}
+		}
+
+		if (this.shaderMode === 'heatmap') {
+			this.applyShaderMode('heatmap');
+		}
+	}
+
+	public applyShaderMode(mode: ViewShaderMode): void {
+		this.shaderMode = mode;
+		if (mode === 'wireframe') {
+			for (const [mesh] of this.defaultMaterials) {
+				mesh.material = this.wireframeMat;
+			}
+		} else if (mode === 'pbr') {
+			for (const [mesh, orig] of this.defaultMaterials) {
+				mesh.material = orig;
+			}
+		} else if (mode === 'heatmap') {
+			// Restore base first, then color-code machine rigs by real-time spindle load / fault
+			for (const [mesh, orig] of this.defaultMaterials) {
+				mesh.material = orig;
+			}
+			for (const [, rig] of this.machineRigs) {
+				const norm = Math.min(1, Math.max(0, rig.loadPct / 100));
+				const col = new THREE.Color();
+				if (rig.status === 'FAULT') {
+					col.setHex(0xef4444);
+				} else {
+					col.setHSL((1 - norm) * 0.36, 0.92, 0.48);
+				}
+				const heatMat = new THREE.MeshStandardMaterial({
+					color: col,
+					emissive: col,
+					emissiveIntensity: 0.45,
+					roughness: 0.35,
+					metalness: 0.4
+				});
+				rig.root.traverse((ch) => {
+					if (ch instanceof THREE.Mesh && this.defaultMaterials.has(ch)) {
+						ch.material = heatMat;
+					}
+				});
+			}
+		}
+		this.emitTelemetry();
+	}
+
+	public setRoofCutaway(cutaway: boolean): void {
+		this.isRoofCutaway = cutaway;
+		this.roofTargetY = cutaway ? 5.5 : 0.0;
+	}
+
+	public flyToPreset(preset: CameraPreset): void {
+		this.camAnim = {
+			active: true,
+			fromPos: this.camera.position.clone(),
+			toPos: new THREE.Vector3(...preset.camPos),
+			fromTarget: this.controls.target.clone(),
+			toTarget: new THREE.Vector3(...preset.target),
+			t: 0
+		};
+		if (preset.machineId && this.onMachineSelect) {
+			this.onMachineSelect(preset.machineId);
+		}
+	}
+
+	public focusMachine(machineId: string): void {
+		const rig = this.machineRigs.get(machineId);
+		if (!rig) return;
+		const worldPos = rig.root.position.clone();
+		this.camAnim = {
+			active: true,
+			fromPos: this.camera.position.clone(),
+			toPos: new THREE.Vector3(worldPos.x + 5.8, 4.8, worldPos.z + 6.4),
+			fromTarget: this.controls.target.clone(),
+			toTarget: new THREE.Vector3(worldPos.x, 1.3, worldPos.z),
+			t: 0
+		};
+	}
+
+	public zoomStep(delta: number): void {
+		const dir = new THREE.Vector3()
+			.subVectors(this.camera.position, this.controls.target)
+			.normalize();
+		const dist = Math.max(
+			6.0,
+			Math.min(40.0, this.camera.position.distanceTo(this.controls.target) + delta)
+		);
+		this.camera.position.copy(this.controls.target).addScaledVector(dir, dist);
+		this.controls.update();
+	}
+
+	private handlePointerDown = (ev: PointerEvent): void => {
+		this.pointerDownPos = { x: ev.clientX, y: ev.clientY };
+		this.camAnim.active = false;
+	};
+
+	private handlePointerUp = (ev: PointerEvent): void => {
+		const moved = Math.hypot(
+			ev.clientX - this.pointerDownPos.x,
+			ev.clientY - this.pointerDownPos.y
+		);
+		if (moved > 6) return;
+
+		const rect = this.canvas.getBoundingClientRect();
+		const ndc = new THREE.Vector2(
+			((ev.clientX - rect.left) / rect.width) * 2 - 1,
+			-((ev.clientY - rect.top) / rect.height) * 2 + 1
+		);
+
+		this.raycaster.setFromCamera(ndc, this.camera);
+		const hitBoxes: THREE.Object3D[] = [];
+		for (const [, rig] of this.machineRigs) {
+			hitBoxes.push(rig.hitBox);
+		}
+
+		const hits = this.raycaster.intersectObjects(hitBoxes, false);
+		if (hits.length > 0) {
+			const machineId = hits[0].object.userData?.machineId as string | undefined;
+			if (machineId) {
+				this.focusMachine(machineId);
+				this.onMachineSelect?.(machineId);
+			}
+		}
+	};
+
+	private animate = (): void => {
 		if (this.isDisposed) return;
 		this.reqId = requestAnimationFrame(this.animate);
 
-		const delta = Math.min(this.clock.getDelta(), 0.1);
+		const delta = Math.min(this.clock.getDelta(), 0.08);
+		const elapsed = this.clock.elapsedTime;
 
-		// 1. Semi-Truck Road Traffic Kinematics
-		if (this.isKinematicsActive && this.truckCurve && this.truckGroup) {
-			this.truckProgress = (this.truckProgress + delta * 0.038) % 1.0;
-			const pos = this.truckCurve.getPointAt(this.truckProgress);
-			const tangent = this.truckCurve.getTangentAt(this.truckProgress);
-
-			this.truckGroup.position.copy(pos);
-			this.truckGroup.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), tangent);
-
-			// Rotate wheels
-			for (const wheel of this.truckWheels) {
-				wheel.rotation.z -= delta * 12.0;
-			}
-		}
-
-		// 2. Rotate Roof Turbines
 		if (this.isKinematicsActive) {
-			for (const turb of this.roofTurbines) {
-				turb.rotation.y += delta * 2.5;
+			for (const mixer of this.mixers) {
+				mixer.update(delta);
+			}
+
+			// Overhead Bridge Crane smooth travel
+			this.craneBridge.position.x = Math.sin(elapsed * 0.22) * 8.5;
+			this.craneTrolley.position.z = Math.cos(elapsed * 0.36) * 5.6;
+
+			// AS/RS Stacker Crane vertical & horizontal pallet retrieval
+			this.stackerCarriage.position.z = Math.sin(elapsed * 0.55) * 3.6;
+
+			// CMM ZEISS probe scanning motion
+			this.cmmBridge.position.z = Math.sin(elapsed * 1.4) * 0.42;
+
+			// Conveyor workpieces glide
+			for (const wp of this.conveyorWorkpieces) {
+				wp.offset = (wp.offset + delta * 0.075) % 1;
+				wp.mesh.position.x = -4.6 + wp.offset * 9.2;
+			}
+
+			// Individual machine kinematics & welding arc flashes
+			for (const [id, rig] of this.machineRigs) {
+				if (rig.status === 'FAULT') {
+					// Blink critical red Andon beacon
+					rig.redLamp.emissiveIntensity = Math.sin(elapsed * 10) > 0 ? 3.8 : 0.4;
+					if (rig.weldLight) rig.weldLight.intensity = 0;
+					continue;
+				}
+				if (rig.movingPart && rig.status === 'RUNNING') {
+					if (id.startsWith('WELD')) {
+						rig.movingPart.rotation.y = Math.sin(elapsed * 1.8 + (id === 'WELD-02' ? 1.5 : 0)) * 0.45;
+					} else if (id === 'LASER-01') {
+						rig.movingPart.position.z = Math.sin(elapsed * 1.6) * 1.3;
+					} else if (id === 'PRESS-01') {
+						rig.movingPart.position.y = 1.45 + Math.abs(Math.sin(elapsed * 2.4)) * 0.45;
+					}
+				}
+				if (rig.weldLight && rig.status === 'RUNNING') {
+					const arc = Math.sin(elapsed * 23) * Math.cos(elapsed * 13);
+					rig.weldLight.intensity = arc > 0.15 ? 4.5 : 0.2;
+				}
+			}
+
+			// AGV fleet smooth autonomous navigation
+			for (const agv of this.agvRigs) {
+				agv.progress = (agv.progress + delta * 0.045) % 1;
+				const pt = agv.curve.getPointAt(agv.progress);
+				const tan = agv.curve.getTangentAt(agv.progress);
+				agv.group.position.copy(pt);
+				agv.group.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), tan);
+			}
+
+			// Welding sparks physics
+			if (this.sparkSystem) {
+				const attr = this.sparkSystem.geometry.getAttribute('position') as THREE.BufferAttribute;
+				const arr = attr.array as Float32Array;
+				const weldActive =
+					this.machineRigs.get('WELD-01')?.status === 'RUNNING' ||
+					this.machineRigs.get('WELD-02')?.status === 'RUNNING';
+				this.sparkSystem.visible = weldActive;
+				if (weldActive) {
+					for (let i = 0; i < arr.length / 3; i++) {
+						arr[i * 3] += this.sparkVelocities[i * 3] * delta;
+						arr[i * 3 + 1] += this.sparkVelocities[i * 3 + 1] * delta;
+						arr[i * 3 + 2] += this.sparkVelocities[i * 3 + 2] * delta;
+						this.sparkVelocities[i * 3 + 1] -= 6.5 * delta;
+						if (arr[i * 3 + 1] <= 0.08) {
+							this.resetSpark(arr, i);
+						}
+					}
+					attr.needsUpdate = true;
+				}
 			}
 		}
 
-		// 3. Smooth Exploded View Interpolation
-		this.explodeProgress += (this.targetExplode - this.explodeProgress) * 0.08;
-		for (const el of this.explodeElements) {
-			el.object.position.lerpVectors(
-				el.basePos,
-				el.basePos.clone().add(el.targetOffset),
-				this.explodeProgress
-			);
-		}
+		// Smooth roof cutaway height interpolation
+		this.roofGroup.position.y += (this.roofTargetY - this.roofGroup.position.y) * 0.1;
+		this.roofGroup.visible = this.roofGroup.position.y < 4.9;
 
-		// 4. Turntable 360° Auto-Rotate
-		if (this.isAutoRotate && !this.isInteractiveMode) {
-			this.rootGroup.rotation.y += delta * 0.32;
-		} else if (!this.isAutoRotate) {
-			this.rootGroup.rotation.y += (0 - this.rootGroup.rotation.y) * 0.08;
-		}
-
-		// 5. Camera Position & LookAt Lerp
-		if (!this.controls.enabled) {
-			this.currentCamPos.lerp(this.targetCamPos, 0.07);
-			this.currentLookAt.lerp(this.targetLookAt, 0.07);
-			this.camera.position.copy(this.currentCamPos);
-			this.camera.lookAt(this.currentLookAt);
+		// Smooth camera fly-to transitions
+		if (this.camAnim.active) {
+			this.camAnim.t = Math.min(1, this.camAnim.t + delta * 1.9);
+			const ease = 1 - Math.pow(1 - this.camAnim.t, 3);
+			this.camera.position.lerpVectors(this.camAnim.fromPos, this.camAnim.toPos, ease);
+			this.controls.target.lerpVectors(this.camAnim.fromTarget, this.camAnim.toTarget, ease);
+			this.controls.update();
+			if (this.camAnim.t >= 1) {
+				this.camAnim.active = false;
+			}
 		} else {
+			this.controls.autoRotate = this.isAutoRotate;
+			this.controls.autoRotateSpeed = 1.1;
 			this.controls.update();
 		}
 
-		// 6. Update Hotspot Screen Coordinates
-		this.updateHotspotScreenPositions();
+		this.emitMachinePins();
 
-		// 7. FPS & Telemetry
 		this.frameCount++;
 		const now = performance.now();
-		if (now - this.lastFpsUpdate >= 500) {
-			this.currentFps = Math.round((this.frameCount * 1000) / (now - this.lastFpsUpdate));
+		if (now - this.lastFpsTime >= 600) {
+			this.currentFps = Math.round((this.frameCount * 1000) / (now - this.lastFpsTime));
 			this.frameCount = 0;
-			this.lastFpsUpdate = now;
+			this.lastFpsTime = now;
 			this.emitTelemetry();
 		}
 
 		this.renderer.render(this.scene, this.camera);
 	};
 
-	// -------------------------------------------------------------
-	// Hotspots & Camera Controls
-	// -------------------------------------------------------------
-	private updateHotspotScreenPositions() {
-		if (!this.onHotspotScreenPositions) return;
+	private emitMachinePins(): void {
+		if (!this.onMachinePinsUpdate) return;
+		const w = this.container.clientWidth;
+		const h = this.container.clientHeight;
+		if (!w || !h) return;
 
-		const width = this.container.clientWidth;
-		const height = this.container.clientHeight;
-		if (!width || !height) return;
-
-		const results: { id: string; x: number; y: number; visible: boolean }[] = [];
-
-		for (const spot of FACTORY_HOTSPOTS) {
-			const worldPos = new THREE.Vector3(...spot.position);
-			worldPos.applyEuler(this.rootGroup.rotation);
-
-			const screenPos = worldPos.clone().project(this.camera);
-			const isBehindCamera = screenPos.z > 1.0;
-
-			const x = (screenPos.x * 0.5 + 0.5) * width;
-			const y = (-screenPos.y * 0.5 + 0.5) * height;
-
-			const visible = !isBehindCamera && x >= 0 && x <= width && y >= 0 && y <= height;
-
-			results.push({ id: spot.id, x, y, visible });
+		const pins: { id: string; x: number; y: number; visible: boolean }[] = [];
+		for (const [id, rig] of this.machineRigs) {
+			const proj = rig.position.clone().project(this.camera);
+			const behind = proj.z > 1;
+			const x = (proj.x * 0.5 + 0.5) * w;
+			const y = (-proj.y * 0.5 + 0.5) * h;
+			const visible = !behind && x > 24 && x < w - 24 && y > 40 && y < h - 40;
+			pins.push({ id, x, y, visible });
 		}
-
-		this.onHotspotScreenPositions(results);
+		this.onMachinePinsUpdate(pins);
 	}
 
-	public focusHotspot(hotspot: HotspotDef) {
-		this.isInteractiveMode = true;
-		this.controls.enabled = false;
-
-		this.targetLookAt.set(...hotspot.cameraTarget);
-		this.targetCamPos.set(...hotspot.cameraPos);
-		this.targetFov = 32;
-		this.camera.fov = this.targetFov;
-		this.camera.updateProjectionMatrix();
-	}
-
-	public resetStudioView() {
-		this.isInteractiveMode = false;
-		this.controls.enabled = false;
-
-		this.targetLookAt.copy(this.defaultLookAt);
-		this.targetCamPos.copy(this.defaultCamPos);
-		this.targetFov = 28;
-		this.camera.fov = this.targetFov;
-		this.camera.updateProjectionMatrix();
-	}
-
-	// Direct Pointer Dragging & Zoom
-	public rotateBy(dx: number, dy: number) {
-		this.isInteractiveMode = true;
-		this.controls.enabled = false;
-
-		const rotSpeed = 0.0055;
-		const radius = Math.hypot(
-			this.currentCamPos.x - this.currentLookAt.x,
-			this.currentCamPos.z - this.currentLookAt.z
-		);
-		let angle = Math.atan2(
-			this.currentCamPos.z - this.currentLookAt.z,
-			this.currentCamPos.x - this.currentLookAt.x
-		);
-
-		angle -= dx * rotSpeed;
-
-		const targetX = this.currentLookAt.x + Math.cos(angle) * radius;
-		const targetZ = this.currentLookAt.z + Math.sin(angle) * radius;
-		const targetY = Math.max(2.5, Math.min(30.0, this.currentCamPos.y + dy * 0.035));
-
-		this.targetCamPos.set(targetX, targetY, targetZ);
-		this.currentCamPos.set(targetX, targetY, targetZ);
-		this.camera.position.set(targetX, targetY, targetZ);
-		this.camera.lookAt(this.currentLookAt);
-	}
-
-	public zoom(delta: number) {
-		this.isInteractiveMode = true;
-		const dir = new THREE.Vector3().subVectors(this.currentCamPos, this.currentLookAt).normalize();
-		const currentDist = this.currentCamPos.distanceTo(this.currentLookAt);
-		const newDist = Math.max(8.0, Math.min(45.0, currentDist + delta * 2.5));
-
-		this.targetCamPos.copy(this.currentLookAt).addScaledVector(dir, newDist);
-		this.currentCamPos.copy(this.targetCamPos);
-		this.camera.position.copy(this.currentCamPos);
-	}
-
-	public setExplode(active: boolean) {
-		this.isExploded = active;
-		this.targetExplode = active ? 1.0 : 0.0;
-		this.emitTelemetry();
-	}
-
-	public setXRay(active: boolean) {
-		this.isXRay = active;
-		this.scene.traverse((child) => {
-			if (child instanceof THREE.Mesh) {
-				if (active) {
-					const wireMat = this.wireframeMaterials.get(child);
-					if (wireMat) child.material = wireMat;
-				} else {
-					const defMat = this.defaultMaterials.get(child);
-					if (defMat) child.material = defMat;
-				}
-			}
-		});
-		this.emitTelemetry();
-	}
-
-	public toggleKinematics() {
-		this.isKinematicsActive = !this.isKinematicsActive;
-		this.emitTelemetry();
-	}
-
-	public toggleAutoRotate() {
-		this.isAutoRotate = !this.isAutoRotate;
-		this.emitTelemetry();
-	}
-
-	public setInteractiveMode(active: boolean) {
-		this.isInteractiveMode = active;
-	}
-
-	public setScrollProgress(progress: number) {
-		if (this.isInteractiveMode) return;
-		// Smooth subtle isometric turntable orbit based on page scroll
-		const angle = Math.PI / 4 + progress * Math.PI * 0.55;
-		const radius = 32.0;
-		const camY = 17.5 + Math.sin(progress * Math.PI) * 2.5;
-
-		this.targetCamPos.set(
-			Math.cos(angle) * radius,
-			camY,
-			Math.sin(angle) * radius
-		);
-		this.targetLookAt.set(0, 2.2, 0);
-	}
-
-	private emitTelemetry() {
+	private emitTelemetry(): void {
 		if (!this.onTelemetryUpdate) return;
-
-		const azimuth = Math.round(
+		const az = Math.round(
 			((Math.atan2(this.camera.position.z, this.camera.position.x) * 180) / Math.PI + 360) % 360
 		);
-
-		let status = 'PLANT_ACTIVE_PRODUCTION';
-		if (this.isExploded) status = 'BUILDING_EXPLODED_INSPECTION';
-		else if (this.isXRay) status = 'CAD_WIREFRAME_SURVEY';
-		else if (!this.isKinematicsActive) status = 'LOGISTICS_PAUSED';
-
 		this.onTelemetryUpdate({
-			camAzimuth: azimuth,
-			camFov: Math.round(this.camera.fov),
-			camElev: Number(this.camera.position.y.toFixed(2)),
+			camAzimuth: az,
+			camElev: Number(this.camera.position.y.toFixed(1)),
 			fps: this.currentFps,
-			oee: 96.8,
-			activeAxes: 12,
-			status
+			loadedGlbs: this.loadedGlbCount,
+			mode: this.shaderMode
 		});
 	}
 
-	private onWindowResize = () => {
-		const width = this.container.clientWidth;
-		const height = this.container.clientHeight;
-		if (!width || !height) return;
-
-		this.camera.aspect = width / height;
+	private onResize = (): void => {
+		const w = this.container.clientWidth;
+		const h = this.container.clientHeight;
+		if (!w || !h) return;
+		this.camera.aspect = w / h;
 		this.camera.updateProjectionMatrix();
-		this.renderer.setSize(width, height);
+		this.renderer.setSize(w, h);
 	};
 
-	public dispose() {
+	public dispose(): void {
 		this.isDisposed = true;
 		if (this.reqId) cancelAnimationFrame(this.reqId);
-		window.removeEventListener('resize', this.onWindowResize);
-
+		this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
+		this.canvas.removeEventListener('pointerup', this.handlePointerUp);
+		window.removeEventListener('resize', this.onResize);
 		this.controls.dispose();
 		this.renderer.dispose();
 	}

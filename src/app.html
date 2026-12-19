@@ -3,16 +3,19 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<title>PROMSYS // MES, WMS &amp; APS — Умное управление производством в Узбекистане</title>
+		<title>PROMSYS — Промышленная платформа MES, APS, WMS и SCADA для заводов</title>
 		<meta
 			name="description"
-			content="Отечественная MES и APS система PROMSYS для дискретного и серийного производства в Узбекистане. Планирование загрузки станков ЧПУ, сквозной OEE, интеграция с 1C и ПЛК."
+			content="Промышленная система управления производством PROMSYS (MES, APS, WMS, SCADA, QMS) на базе высокоскоростного ядра Go. Прямое подключение станков ЧПУ, 3D цифровой двойник цеха и интеграция с 1C:ERP."
 		/>
-		<meta name="keywords" content="PROMSYS, MES Узбекистан, WMS Ташкент, APS планирование, автоматизация производства, OEE, диспетчеризация цеха" />
-		<meta property="og:title" content="PROMSYS — MES, WMS &amp; APS для производства в Узбекистане" />
+		<meta
+			name="keywords"
+			content="PROMSYS, MES система, APS планирование, WMS склад, SCADA ЧПУ, цифровизация завода, Узбекистан, Ташкент, OEE, 1C ERP"
+		/>
+		<meta property="og:title" content="PROMSYS — Индустриальная платформа MES, APS, WMS &amp; SCADA" />
 		<meta
 			property="og:description"
-			content="Интеллектуальная система управления цехом, складом и планированием заказов. Сокращение простоев на 40%, сквозной OEE."
+			content="Точное пооперационное планирование станков ЧПУ, безбумажная диспетчеризация цеха, адресный склад и 3D цифровой двойник в реальном времени."
 		/>
 		<meta property="og:url" content="https://promosys.duda.uz" />
 		<meta property="og:image" content="https://promosys.duda.uz/og.png" />
@@ -23,13 +26,13 @@
 		<link rel="preconnect" href="https://fonts.googleapis.com" />
 		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
 		<link
-			href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Pixelify+Sans:wght@600;700&family=Space+Grotesk:wght@400;500;600;700&family=Tektur:wght@600;700;800&display=swap"
+			href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Tektur:wght@600;700;800&display=swap"
 			rel="stylesheet"
 		/>
 		<script>
 			(function () {
 				try {
-					var stored = localStorage.getItem('promsys-theme') || localStorage.getItem('takt-theme');
+					var stored = localStorage.getItem('promsys-theme');
 					if (stored === 'dark' || stored === 'light') {
 						document.documentElement.dataset.theme = stored;
 					}

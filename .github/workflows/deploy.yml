@@ -26,6 +26,12 @@ jobs:
         with:
           node-version: 22
 
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache-dependency-path: backend/go.mod
+
       - name: Setup Corepack & pnpm 11.19.0
         run: |
           corepack enable

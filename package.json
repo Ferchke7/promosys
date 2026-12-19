@@ -11,14 +11,16 @@
 		"#lib/*": "./src/lib/*"
 	},
 	"scripts": {
-		"dev": "vite dev",
+		"build:go": "mkdir -p bin && cd backend && CGO_ENABLED=0 go build -ldflags='-s -w' -o ../bin/promsysd ./cmd/promsysd",
+		"test:go": "cd backend && go test ./...",
+		"dev": "pnpm run build:go && vite dev",
 		"build": "vite build",
 		"start": "node build/index.js",
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"lint": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
-		"test": "svelte-kit sync && vite build && node --test tests/*.test.mjs"
+		"test": "pnpm run test:go && pnpm run build:go && svelte-kit sync && vite build && node --test tests/*.test.mjs"
 	},
 	"devDependencies": {
 		"@sveltejs/adapter-node": "^6.0.5",
